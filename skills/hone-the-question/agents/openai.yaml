@@ -1,0 +1,6 @@
+interface:
+  display_name: "磨出问题"
+  short_description: "把说不清的模糊念头，经专家视角供料与分轮追问，磨成一句能说出口、能直接交给 agent 的题目"
+  default_prompt: "使用 $hone-the-question 把我现在这个模糊念头磨成题目：先问清领域并摆出专家视角的供料，再分轮追问，最后输出一句话题目、完整题目和否决记录。"
+policy:
+  allow_implicit_invocation: false
