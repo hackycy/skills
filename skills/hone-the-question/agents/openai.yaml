@@ -1,6 +1,6 @@
 interface:
   display_name: "磨出问题"
-  short_description: "把说不清的念头磨成一份能开工的题目：先读已有材料、只就目的提问，专家作业由 agent 查，每条要求挂来源"
-  default_prompt: "使用 $hone-the-question 把我现在这个模糊念头磨成一份题目：先读我点名的材料，只就目的提问，专家会怎么做由你查，最后给我目的、题目、要求、外部证明四块。"
+  short_description: "从具体场景问清目的，查证领域做法，交付目的、题目、要求和外部证明"
+  default_prompt: "使用 $hone-the-question 把我现在这个模糊念头磨成一份可交接的任务说明。先读我点名的材料，只追问会改变题目的问题。目的明确后，请查证相关做法和证据，把目的、题目、要求、外部证明整理成一份可以整段转发的说明。"
 policy:
   allow_implicit_invocation: false
