@@ -4,3 +4,5 @@ interface:
   icon_small: "./assets/imagegen-small.svg"
   icon_large: "./assets/imagegen.png"
   default_prompt: "Use $gpt-image-gen to make or edit an image for this project."
+policy:
+  allow_implicit_invocation: false
