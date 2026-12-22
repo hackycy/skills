@@ -8,8 +8,9 @@ This file documents the bundled CLI used by this skill for all image generation 
 - `generate`: generate a new image from a prompt (text only; accepts no input images)
 - `edit`: edit one or more existing images, or generate with reference images (`--image`, repeatable)
 - `generate-batch`: run many generation jobs from a JSONL file
+- `config status [--json]` checks local readiness. `config open [--no-browser]` starts the temporary profile editor.
 
-Real API calls require **network access** + `OPENAI_API_KEY`. `--dry-run` does not.
+Live calls require network access and an active [local profile](configuration.md). Previewing a request with `--dry-run` requires neither. Only profile metadata is used for preview model selection.
 
 ## Quick start (works from any repo)
 Commands in this file reference the bundled script by its skill-relative path, `scripts/image_gen.py`. Run them from the skill directory, or replace that path with the actual path to the skill's `scripts/image_gen.py`.
@@ -27,7 +28,7 @@ Notes:
 - One-off dry-runs print the API payload and the computed output path(s).
 - Repo-local finals should live under `output/imagegen/`.
 
-Generate (requires `OPENAI_API_KEY` + network):
+Generate with the active service and model:
 
 ```bash
 python scripts/image_gen.py generate \
@@ -52,7 +53,7 @@ python scripts/image_gen.py edit \
 - Do not silently switch from CLI `gpt-image-2` to CLI `gpt-image-1.5`; ask first unless the user explicitly requested `gpt-image-1.5`.
 
 ## Defaults
-- Model: `gpt-image-2`
+- Model precedence (highest first): JSONL job `model`, CLI `--model`, active profile, then `gpt-image-2` for previews without a usable profile.
 - Supported model family for this CLI: GPT Image models (`gpt-image-*`)
 - Size: `auto`
 - Quality: `medium`
@@ -62,14 +63,14 @@ python scripts/image_gen.py edit \
 
 ## gpt-image-2 size and model guidance
 
-`gpt-image-2` is the default model for new CLI/API work.
+New profiles start with `gpt-image-2`. The examples in this section assume that model is selected.
 
 - Use `--quality low` for fast drafts, thumbnails, and quick iterations.
 - Use `--quality medium`, `--quality high`, or `--quality auto` for final assets, dense text, diagrams, identity-sensitive edits, and high-resolution outputs.
 - Square images are typically fastest. Use `--size 1024x1024` for quick square drafts.
 - If the user asks for 4K-style output, use `--size 3840x2160` for landscape or `--size 2160x3840` for portrait.
 - Do not pass `--input-fidelity` with `gpt-image-2`; this model always uses high fidelity for image inputs.
-- Do not use `--background transparent` with CLI `gpt-image-2`; ask before using `gpt-image-1.5` unless the user explicitly requested that model.
+- Do not use `--background transparent` with CLI `gpt-image-2`; ask before switching away from the selected model.
 
 Popular `gpt-image-2` sizes:
 - `1024x1024`
@@ -118,7 +119,7 @@ python scripts/image_gen.py generate \
   --out output/imagegen/architecture-4k.png
 ```
 
-Transparent background (default workflow):
+Transparent background with `gpt-image-2`:
 
 `gpt-image-2` does not support `background=transparent`. Generate on a flat chroma-key background, then remove it locally:
 
@@ -136,7 +137,7 @@ python scripts/remove_chroma_key.py \
 
 Use `--auto-key corners` or `--auto-key border` instead of `--key-color` when the key color is not known exactly. Output must be `.png` or `.webp`. Retry with `--soft-matte`, `--edge-feather`, `--edge-contract`, or `--spill-cleanup` if edges are rough or key-color spill remains.
 
-Native transparent request (ask first):
+Native transparent request (ask before switching models):
 
 Ask for confirmation before using this command unless the user explicitly requested `gpt-image-1.5`.
 
@@ -149,7 +150,7 @@ python scripts/image_gen.py generate \
   --out output/imagegen/product-cutout.png
 ```
 
-Explain that CLI `gpt-image-2` does not support `background=transparent`, so native transparent CLI output requires the confirmed `gpt-image-1.5` model.
+If the selected model already supports native transparency, keep it and omit the example model override.
 
 ## Quality, input fidelity, and masks
 These are explicit CLI controls.

@@ -1,6 +1,6 @@
 ---
 name: "gpt-image-gen"
-description: "Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when the agent should create a brand-new image, transform an existing image, or derive visual variants from references through the bundled scripts/image_gen.py CLI (requires OPENAI_API_KEY), and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas."
+description: "Generate or edit raster images, create variants from references, or manage local GPT Image service profiles, API keys, endpoints and default models through the bundled CLI. Use for photos, illustrations, textures, sprites, mockups and cutouts. Prefer native tools for editing SVG, code or existing vector systems."
 disable-model-invocation: true
 ---
 
@@ -10,15 +10,16 @@ Generates or edits images for the current project (for example website assets, g
 
 ## CLI mode and rules
 
-This skill has a single execution path: the bundled `scripts/image_gen.py` CLI. It exposes three subcommands:
+This skill has a single execution path: the bundled `scripts/image_gen.py` CLI. It exposes three image commands and a local settings command:
 
 - `generate`: create a new image from a prompt (text only; accepts no input images)
 - `edit`: edit one or more existing images, or generate with reference images (`--image`, repeatable)
 - `generate-batch`: run many generation jobs from a JSONL file
+- `config`: inspect the active service or open the local profile editor without generating images
 
 Rules:
 - Use the bundled `scripts/image_gen.py` CLI for all image generation and editing. Do not create one-off SDK runners.
-- Live API calls require `OPENAI_API_KEY` and network access. `--dry-run` does not.
+- Live calls require an active local profile and network access. Skip configuration entirely for `--dry-run`.
 - Never modify `scripts/image_gen.py`. If something is missing, ask the user before doing anything else.
 - Never silently switch from `gpt-image-2` to `gpt-image-1.5`; ask the user first unless they explicitly requested `gpt-image-1.5`. For transparent output, follow the transparent workflow below.
 - Use `generate` when there are no input images. Any request with input images (edit targets or reference images) goes through `edit --image`.
@@ -39,6 +40,7 @@ CLI docs and scripts:
 - `scripts/remove_chroma_key.py`
 
 ## When to use
+- Inspect or manage this skill's image service profiles, keys or default models
 - Generate a new image (concept art, product shot, cover, website hero)
 - Generate a new image using one or more reference images for style, composition, or mood
 - Edit an existing image (inpainting, lighting or weather transformations, background replacement, object removal, compositing, transparent background)
@@ -49,6 +51,16 @@ CLI docs and scripts:
 - Creating simple shapes, diagrams, wireframes, or icons that are better produced directly in SVG, HTML/CSS, or canvas
 - Making a small project-local asset edit when the source file already exists in an editable native format
 - Any task where the user clearly wants deterministic code-native output instead of a generated bitmap
+
+## Service configuration
+
+Use the installed skill's absolute script path when working outside its directory. See [configuration and troubleshooting](references/configuration.md) for details.
+
+- For status questions, run `python scripts/image_gen.py config status --json` and report only the requested metadata. For explicit configuration changes, run `python scripts/image_gen.py config open` directly. Stop after management unless the user also requested images.
+- Before a live image task, run `config status --json`. On `ready`, use the active profile and its model unless the user specified a different model. Do not insert a default `--model` flag.
+- On `unconfigured` or `no_active_profile`, ask whether to open the local settings page. If declined, stop. On approval, run `config open` in a persistent terminal session. Keep it running while the user fills in the form. If the browser did not open, share the printed local link privately with the user.
+- After the user clicks **完成配置** and the command exits successfully, recheck status. Resume the original request once if ready. Stop on cancellation, timeout or unresolved errors. Never ask for a key in chat or enter one for the user.
+- For invalid configuration, missing dependencies or HTTP 401/403, follow the [repair steps](references/configuration.md). Never silently retry a paid job or switch accounts.
 
 ## Decision tree
 
@@ -76,7 +88,7 @@ Execution strategy:
 Assume the user wants a new image unless they clearly ask to change an existing one.
 
 ## Workflow
-1. Confirm the request maps to CLI mode and that `OPENAI_API_KEY` is available; if the key is missing, follow the setup steps under "Environment" below.
+1. Follow Service configuration above for live requests. Use the effective model for all model-specific decisions.
 2. Decide the intent: `generate` or `edit` (any input images -> `edit`).
 3. Decide whether the output is preview-only or meant to be consumed by the current project.
 4. Decide the execution strategy: single `generate`/`edit`, `--n` variants, or `generate-batch`.
@@ -100,7 +112,7 @@ Assume the user wants a new image unless they clearly ask to change an existing 
 
 ## Transparent image requests
 
-CLI `gpt-image-2` does not support `background=transparent`. Default workflow:
+If the selected model supports native transparency, use `--background transparent --output-format png` with that model. For `gpt-image-2`, which lacks native transparency, use this workflow:
 
 1. Generate with `gpt-image-2` on a flat, uniform chroma-key background that contrasts with the subject (for example a solid green or magenta backdrop), and state the background color explicitly in the prompt. Keep the subject away from the key color.
 2. Run `python scripts/remove_chroma_key.py --input <generated.png> --out output/imagegen/<cutout>.png --key-color "#00ff00"` (or `--auto-key corners` / `--auto-key border`) to convert the key color to alpha. Output must be `.png` or `.webp`.
@@ -235,9 +247,8 @@ Asset-type templates (website assets, game assets, wireframes, logo) are consoli
 
 ## gpt-image-2 guidance
 
-The CLI defaults to `gpt-image-2`.
+New profiles start with `gpt-image-2`. Apply these rules when it is the effective model.
 
-- Use `gpt-image-2` for new CLI/API workflows unless the user confirms a different model.
 - CLI `gpt-image-2` does not support `background=transparent`; ask before using `gpt-image-1.5` unless the user explicitly requested that model.
 - `gpt-image-2` always uses high fidelity for image inputs; do not set `input_fidelity` with this model.
 - `gpt-image-2` supports `quality` values `low`, `medium`, `high`, and `auto`.
@@ -266,9 +277,9 @@ Popular `gpt-image-2` sizes:
 ### Dependencies
 Prefer `uv` for dependency management in this repo.
 
-Required Python package:
+For live requests install both packages. Local profile management only needs `cryptography`.
 ```bash
-uv pip install openai
+uv pip install openai cryptography
 ```
 
 Optional for image inspection and downscaling:
@@ -280,15 +291,6 @@ Portability note:
 - If you are using the installed skill outside this repo, install dependencies into that environment with its package manager.
 - In uv-managed environments, `uv pip install ...` remains the preferred path.
 
-### Environment
-- `OPENAI_API_KEY` must be set for live API calls.
-- Never ask the user to paste the full key in chat. Ask them to set it locally and confirm when ready.
-
-If the key is missing, give the user these steps:
-1. Create an API key in the OpenAI platform UI: https://platform.openai.com/api-keys
-2. Set `OPENAI_API_KEY` as an environment variable in their system.
-3. Offer to guide them through setting the environment variable for their OS/shell if needed.
-
 If installation is not possible in this environment, tell the user which dependency is missing and how to install it into their active environment.
 
 ### Script-mode notes
@@ -296,6 +298,7 @@ If installation is not possible in this environment, tell the user which depende
 - API parameter quick reference: `references/image-api.md`
 
 ## Reference map
+- [Service configuration](references/configuration.md) covers setup, profile management and recovery.
 - `references/prompting.md`: prompting principles.
 - `references/sample-prompts.md`: copy/paste prompt recipes.
 - `references/cli.md`: CLI usage via `scripts/image_gen.py`.

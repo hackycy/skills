@@ -1,0 +1,87 @@
+import contextlib
+import http.client
+import io
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import config_server as web
+
+
+class ServerTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        patcher = patch.object(web.store, "CONFIG_PATH", Path(tmp.name) / "settings/config.json")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.server = web.SettingsServer()
+        self.thread = threading.Thread(target=self.server.run)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.finished = True
+        self.thread.join(2)
+        self.server.server_close()
+
+    def request(self, method="GET", path="/api/profiles", data=None, headers=None, status=200):
+        client = http.client.HTTPConnection(*self.server.server_address, timeout=2)
+        auth = {"X-Session-Token": self.server.token, "Origin": self.server.origin,
+                "Content-Type": "application/json"}
+        auth.update(headers or {})
+        client.request(method, path, json.dumps(data or {}), auth)
+        response = client.getresponse()
+        payload = response.read().decode()
+        client.close()
+        self.assertEqual(response.status, status, payload)
+        self.assertEqual(response.getheader("Cache-Control"), "no-store")
+        self.assertNotIn("dummy-browser-key", payload)
+        self.assertNotIn("ciphertext", payload)
+        return json.loads(payload) if path.startswith("/api/") else payload
+
+    def test_local_session(self):
+        for path in web.STATIC:
+            self.assertTrue(self.request(path=path))
+        for headers in ({"X-Session-Token": ""}, {"Origin": "https://example.org"},
+                        {"Host": "example.org"}):
+            self.request("POST", headers=headers, status=403)
+        self.request(headers={"X-Session-Token": "invalid"}, status=403)
+        self.request("POST", headers={"Content-Type": "text/plain"}, status=400)
+        self.request(path="/../scripts/image_gen.py", status=404)
+        self.assertFalse(self.request()["profiles"])
+
+    def test_timeout_and_browser_fallback(self):
+        output = io.StringIO()
+        with patch.object(web, "IDLE_SECONDS", 0), patch.object(
+            web.webbrowser, "open", return_value=False
+        ) as launch, contextlib.redirect_stdout(output), self.assertRaises(SystemExit) as exit_code:
+            web.serve()
+        self.assertEqual(exit_code.exception.code, 1)
+        self.assertIn(launch.call_args.args[0], output.getvalue())
+
+    def test_unreadable_file_prevents_launch(self):
+        path = web.store.CONFIG_PATH
+        path.parent.mkdir()
+        path.write_text("{", encoding="utf-8")
+        with patch.object(web.webbrowser, "open") as launch, self.assertRaises(web.store.ConfigError):
+            web.serve()
+        launch.assert_not_called()
+        self.assertEqual(path.read_text(encoding="utf-8"), "{")
+
+    def test_management(self):
+        profile = dict(name="test", base_url="https://example.org/v1", model="gpt-image-2",
+                       api_key="dummy-browser-key")
+        data = self.request("POST", data=profile)
+        path = "/api/profiles/" + data["active_profile_id"]
+        self.request("PUT", path, dict(profile, name="edited", api_key=""))
+        self.assertEqual(self.request()["profiles"][0]["name"], "edited")
+        self.request("POST", path + "/activate")
+        self.assertEqual(self.request("DELETE", path)["profiles"], [])
+        self.request("POST", "/api/finish")
+        self.thread.join(2)
+        self.assertFalse(self.thread.is_alive())

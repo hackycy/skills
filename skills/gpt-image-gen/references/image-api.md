@@ -12,7 +12,7 @@ These parameters describe the Image API and bundled CLI surface.
 
 | Model | Quality | Input fidelity | Resolutions | Recommended use |
 | --- | --- | --- | --- | --- |
-| `gpt-image-2` | `low`, `medium`, `high`, `auto` | Always high fidelity for image inputs; do not set `input_fidelity` | `auto` or flexible sizes that satisfy the constraints below | Default for new CLI/API workflows: high-quality generation and editing, text-heavy images, photorealism, compositing, identity-sensitive edits, and workflows where fewer retries matter |
+| `gpt-image-2` | `low`, `medium`, `high`, `auto` | Always high fidelity for image inputs; do not set `input_fidelity` | `auto` or flexible sizes that satisfy the constraints below | Initial model for new profiles: high-quality generation and editing, text-heavy images, photorealism, compositing, identity-sensitive edits, and workflows where fewer retries matter |
 | `gpt-image-1.5` | `low`, `medium`, `high`, `auto` | `low`, `high` | `1024x1024`, `1024x1536`, `1536x1024`, `auto` | True transparent-background workflows and backward-compatible workflows |
 | `gpt-image-1` | `low`, `medium`, `high`, `auto` | `low`, `high` | `1024x1024`, `1024x1536`, `1536x1024`, `auto` | Legacy compatibility |
 | `gpt-image-1-mini` | `low`, `medium`, `high`, `auto` | `low`, `high` | `1024x1024`, `1024x1536`, `1536x1024`, `auto` | Cost-sensitive draft batches and lower-stakes previews |
@@ -42,6 +42,8 @@ Popular sizes:
 Square images are typically fastest to generate. For 4K-style output, use `3840x2160` or `2160x3840`.
 
 ## Endpoints
+The SDK appends the image route to the active Base URL. These examples use the official `https://api.openai.com/v1` base.
+
 - Generate: `POST /v1/images/generations` (`client.images.generate(...)`)
 - Edit: `POST /v1/images/edits` (`client.images.edit(...)`)
 
@@ -70,7 +72,7 @@ Model-specific note for `input_fidelity`:
 
 `gpt-image-2` does not currently support the Image API `background=transparent` parameter. The default CLI workflow keeps `gpt-image-2` and generates on a flat chroma-key background, then extracts local alpha with `python scripts/remove_chroma_key.py`.
 
-Use CLI `gpt-image-1.5` with `background=transparent` and a transparent-capable output format such as `png` or `webp` only after the user explicitly confirms that switch, unless they already requested `gpt-image-1.5`. If the user asks for true/native transparency, the subject is too complex for clean chroma-key removal, or local background removal fails validation, explain the tradeoff and ask before switching.
+For a selected model supporting transparency, pass `background=transparent` and use `png` or `webp`. If the user asks for true/native transparency, the subject is too complex for clean chroma-key removal, or local background removal fails validation, explain the tradeoff and ask before switching.
 
 ## Output
 - `data[]` list with `b64_json` per image

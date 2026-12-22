@@ -11,13 +11,13 @@ When adapting a user's prompt:
 
 The labeled lines are prompt scaffolding, not a closed schema. `Asset type` and `Input images` are prompt-only scaffolding; the CLI does not expose them as dedicated flags.
 
-Execution details such as explicit CLI flags, `quality`, `input_fidelity`, masks, output formats, and local output paths are CLI controls: see `references/cli.md` and `references/image-api.md`. For transparent backgrounds, follow the chroma-key workflow in `SKILL.md`.
+Execution details such as explicit CLI flags, `quality`, `input_fidelity`, masks, output formats, and local output paths are CLI controls: see `references/cli.md` and `references/image-api.md`. For transparent backgrounds, follow the selected model’s workflow in [SKILL.md](../SKILL.md).
 
 Model notes:
-- `gpt-image-2` is the CLI default for new workflows.
+- Use the active profile model. New profiles start with `gpt-image-2`.
 - `gpt-image-2` supports `quality` values `low`, `medium`, `high`, and `auto`.
 - For 4K-style `gpt-image-2` output, use `3840x2160` or `2160x3840`.
-- CLI `gpt-image-2` does not support `background=transparent`; ask before using `gpt-image-1.5` unless the user explicitly requested that model.
+- CLI `gpt-image-2` does not support `background=transparent`; ask before switching away from the selected model.
 - Do not set `input_fidelity` with `gpt-image-2`; image inputs already use high fidelity.
 
 For prompting principles (structure, specificity, invariants, iteration), see `references/prompting.md`.

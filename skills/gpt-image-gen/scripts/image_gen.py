@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Fallback CLI for explicit image generation or editing with GPT Image models.
-
-Used only when the user explicitly opts into CLI fallback mode, or when explicit
-transparent output requires the `gpt-image-1.5` fallback path.
-
-Defaults to gpt-image-2 and a structured prompt augmentation workflow.
-"""
+"""Generate or edit images and manage local GPT Image service profiles."""
 
 from __future__ import annotations
 
@@ -22,14 +16,14 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from io import BytesIO
 
-DEFAULT_MODEL = "gpt-image-2"
+import config_store as store
+
 DEFAULT_SIZE = "auto"
 DEFAULT_QUALITY = "medium"
 DEFAULT_OUTPUT_FORMAT = "png"
 DEFAULT_CONCURRENCY = 5
 DEFAULT_DOWNSCALE_SUFFIX = "-web"
 DEFAULT_OUTPUT_PATH = "output/imagegen/output.png"
-GPT_IMAGE_MODEL_PREFIX = "gpt-image-"
 
 ALLOWED_LEGACY_SIZES = {"1024x1024", "1536x1024", "1024x1536", "auto"}
 ALLOWED_QUALITIES = {"low", "medium", "high", "auto"}
@@ -55,8 +49,8 @@ def _warn(message: str) -> None:
     print(f"Warning: {message}", file=sys.stderr)
 
 
-def _dependency_hint(package: str, *, upgrade: bool = False) -> str:
-    command = f"uv pip install {'-U ' if upgrade else ''}{package}"
+def _dependency_hint(package: str) -> str:
+    command = f"uv pip install {package}"
     return (
         "Activate the repo-selected environment first, then install it with "
         f"`{command}`. If this repo uses a local virtualenv, start with "
@@ -66,14 +60,28 @@ def _dependency_hint(package: str, *, upgrade: bool = False) -> str:
     )
 
 
-def _ensure_api_key(dry_run: bool) -> None:
-    if os.getenv("OPENAI_API_KEY"):
-        print("OPENAI_API_KEY is set.", file=sys.stderr)
-        return
-    if dry_run:
-        _warn("OPENAI_API_KEY is not set; dry-run only.")
-        return
-    _die("OPENAI_API_KEY is not set. Export it before running.")
+def _config(args: argparse.Namespace) -> int:
+    if args.action == "status":
+        result = store.status()
+        if args.json:
+            print(json.dumps(result, ensure_ascii=False))
+        elif result["status"] == "ready":
+            profile = result["active_profile"]
+            print(f"ready: {profile['name']} ({profile['base_url']}, {profile['model']})")
+        else:
+            print(result["status"], result["message"])
+        return 0 if result["status"] == "ready" else 1
+
+    from config_server import serve
+    try:
+        serve(open_browser=not args.no_browser)
+    except store.ConfigError as exc:
+        _die(str(exc))
+    except OSError:
+        _die("Cannot start the local configuration server. Check loopback access.")
+    except KeyboardInterrupt:
+        return 130
+    return 0
 
 
 def _read_prompt(prompt: Optional[str], prompt_file: Optional[str]) -> str:
@@ -172,7 +180,7 @@ def _validate_input_fidelity(input_fidelity: Optional[str]) -> None:
 
 
 def _validate_model(model: str) -> None:
-    if not model.startswith(GPT_IMAGE_MODEL_PREFIX):
+    if not store.valid_model(model):
         _die(
             "model must be a GPT Image model (for example gpt-image-1.5, gpt-image-1, or gpt-image-1-mini)."
         )
@@ -203,7 +211,7 @@ def _validate_model_specific_options(
 
 
 def _validate_generate_payload(payload: Dict[str, Any]) -> None:
-    model = str(payload.get("model", DEFAULT_MODEL))
+    model = str(payload.get("model", store.DEFAULT_MODEL))
     _validate_model(model)
     n = int(payload.get("n", 1))
     if n < 1 or n > 10:
@@ -408,31 +416,30 @@ def _decode_write_and_downscale(
         print(f"Wrote {derived}")
 
 
-def _create_client():
+def _create_client(profile, *, asynchronous=False):
+    # The SDK also reads custom headers, project, organization and logging settings.
+    # Isolate this CLI process before importing it. Never change the parent shell.
+    for name in list(os.environ):
+        if name.startswith("OPENAI_"):
+            del os.environ[name]
     try:
-        from openai import OpenAI
+        from openai import AsyncOpenAI, OpenAI
     except ImportError:
-        _die(
-            f"openai SDK not installed in the active environment. {_dependency_hint('openai')}"
-        )
-    return OpenAI()
+        _die(f"Install a current openai SDK. {_dependency_hint('openai')}")
+
+    client = AsyncOpenAI if asynchronous else OpenAI
+    return client(api_key=profile["api_key"], base_url=profile["base_url"])
 
 
-def _create_async_client():
-    try:
-        from openai import AsyncOpenAI
-    except ImportError:
-        try:
-            import openai as _openai  # noqa: F401
-        except ImportError:
-            _die(
-                f"openai SDK not installed in the active environment. {_dependency_hint('openai')}"
-            )
-        _die(
-            "AsyncOpenAI not available in this openai SDK version. "
-            f"{_dependency_hint('openai', upgrade=True)}"
-        )
-    return AsyncOpenAI()
+def _request_error(exc: Exception) -> str:
+    # Providers may echo credentials in error bodies. Never print raw SDK exceptions.
+    if isinstance(exc, OSError) and exc.filename:
+        return f"Local file error: {exc.strerror} ({exc.filename})"
+    status = getattr(exc, "status_code", None)
+    if status in (401, 403):
+        return f"HTTP {status}: check Base URL, API Key and permissions via config open."
+    code = f"HTTP {status}" if isinstance(status, int) else type(exc).__name__
+    return f"{code}: check service availability, model, quota and request parameters."
 
 
 def _slugify(value: str) -> str:
@@ -649,12 +656,12 @@ async def _run_generate_batch(args: argparse.Namespace) -> int:
             )
         return 0
 
-    client = _create_async_client()
+    client = _create_client(args.profile, asynchronous=True)
     sem = asyncio.Semaphore(args.concurrency)
 
     any_failed = False
 
-    async def run_job(i: int, job: Dict[str, Any]) -> Tuple[int, Optional[str]]:
+    async def run_job(i: int, job: Dict[str, Any]) -> None:
         nonlocal any_failed
         prompt = str(job["prompt"]).strip()
         job_label = f"[job {i}/{len(jobs)}]"
@@ -702,13 +709,11 @@ async def _run_generate_batch(args: argparse.Namespace) -> int:
                 downscale_suffix=args.downscale_suffix,
                 output_format=effective_output_format,
             )
-            return i, None
         except Exception as exc:
             any_failed = True
-            print(f"{job_label} failed: {exc}", file=sys.stderr)
+            print(f"{job_label} failed: {_request_error(exc)}", file=sys.stderr)
             if args.fail_fast:
                 raise
-            return i, str(exc)
 
     tasks = [
         asyncio.create_task(run_job(i, job)) for i, job in enumerate(jobs, start=1)
@@ -774,7 +779,7 @@ def _generate(args: argparse.Namespace) -> None:
         file=sys.stderr,
     )
     started = time.time()
-    client = _create_client()
+    client = _create_client(args.profile)
     result = client.images.generate(**payload)
     elapsed = time.time() - started
     print(f"Generation completed in {elapsed:.1f}s.", file=sys.stderr)
@@ -849,7 +854,7 @@ def _edit(args: argparse.Namespace) -> None:
         file=sys.stderr,
     )
     started = time.time()
-    client = _create_client()
+    client = _create_client(args.profile)
 
     with _open_files(image_paths) as image_files, _open_mask(mask_path) as mask_file:
         request = dict(payload)
@@ -926,7 +931,7 @@ class _FileBundle:
 
 
 def _add_shared_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--model", help="Override the active profile model")
     parser.add_argument("--prompt")
     parser.add_argument("--prompt-file")
     parser.add_argument("--n", type=int, default=1)
@@ -964,9 +969,16 @@ def _add_shared_args(parser: argparse.ArgumentParser) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Fallback CLI for explicit image generation or editing via GPT Image models"
+        description="Generate or edit GPT images and manage local service profiles"
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    config = subparsers.add_parser("config", help="Manage local service profiles")
+    actions = config.add_subparsers(dest="action", required=True)
+    status = actions.add_parser("status", help="Check the active profile offline")
+    status.add_argument("--json", action="store_true")
+    web = actions.add_parser("open", help="Start the local settings page")
+    web.add_argument("--no-browser", action="store_true", help="Print a link without opening it")
 
     gen_parser = subparsers.add_parser("generate", help="Create a new image")
     _add_shared_args(gen_parser)
@@ -993,6 +1005,8 @@ def main() -> int:
     edit_parser.set_defaults(func=_edit)
 
     args = parser.parse_args()
+    if args.command == "config":
+        return _config(args)
     if args.n < 1 or args.n > 10:
         _die("--n must be between 1 and 10")
     if getattr(args, "concurrency", 1) < 1 or getattr(args, "concurrency", 1) > 25:
@@ -1011,18 +1025,32 @@ def main() -> int:
     ):
         _die("--downscale-max-dim must be >= 1")
 
+    if args.dry_run:
+        if args.model is None:
+            args.model = store.preview_model()
+    else:
+        try:
+            args.profile = store.connection()
+        except store.ConfigError as exc:
+            _die(f"{exc} Run: python scripts/image_gen.py config open")
+        if args.model is None:
+            args.model = args.profile["model"]
+
     _validate_model(args.model)
-    _validate_size(args.size, args.model)
     _validate_quality(args.quality)
     _validate_background(args.background)
-    _validate_model_specific_options(
-        model=args.model,
-        background=args.background,
-        input_fidelity=getattr(args, "input_fidelity", None),
-    )
-    _ensure_api_key(args.dry_run)
-
-    args.func(args)
+    # Batch jobs validate the final model after applying per-job overrides.
+    if args.command != "generate-batch":
+        _validate_size(args.size, args.model)
+        _validate_model_specific_options(
+            model=args.model,
+            background=args.background,
+            input_fidelity=getattr(args, "input_fidelity", None),
+        )
+    try:
+        args.func(args)
+    except Exception as exc:
+        _die(_request_error(exc))
     return 0
 
 

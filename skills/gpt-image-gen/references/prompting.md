@@ -78,9 +78,9 @@ Do not add:
 ## Execution controls
 - `quality`, `input_fidelity`, explicit masks, output format, and output paths are CLI flags (`--quality`, `--input-fidelity`, `--mask`, `--output-format`, `--out`/`--out-dir`).
 - See `references/cli.md` and `references/image-api.md` for those controls.
-- `gpt-image-2` is the default. It supports `quality=low|medium|high|auto`; use `low` for fast drafts and thumbnails, and move to `medium`, `high`, or `auto` for final assets.
+- New profiles start with `gpt-image-2`. It supports `quality=low|medium|high|auto`; use `low` for fast drafts and thumbnails, and move to `medium`, `high`, or `auto` for final assets.
 - `gpt-image-2` always uses high fidelity for image inputs, so do not set `input_fidelity` with that model.
-- CLI `gpt-image-2` does not support `background=transparent`; ask before using `gpt-image-1.5` unless the user explicitly requested that model.
+- CLI `gpt-image-2` does not support `background=transparent`; ask before switching away from the selected model.
 - If the user asks for 4K-style output with `gpt-image-2`, use `3840x2160` for landscape or `2160x3840` for portrait.
 
 ## Use-case tips
