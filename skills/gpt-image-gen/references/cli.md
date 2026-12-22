@@ -1,33 +1,23 @@
 # CLI reference (`scripts/image_gen.py`)
 
-This file is for the fallback CLI mode only. Read it when the user explicitly asks to use `scripts/image_gen.py` / CLI / API / model controls, or after the user explicitly confirms that a transparent-output request should use the `gpt-image-1.5` true-transparency fallback path.
+This file documents the bundled CLI used by this skill for all image generation and editing.
 
-`generate-batch` is a CLI subcommand in this fallback path. It is not a top-level mode of the skill.
-The word `batch` in a user request is not CLI opt-in by itself.
+`generate-batch` is a CLI subcommand for running many distinct prompts; `--n` is for variants of one prompt.
 
 ## What this CLI does
-- `generate`: generate a new image from a prompt
-- `edit`: edit one or more existing images
-- `generate-batch`: run many generation jobs from a JSONL file after the user explicitly chooses CLI/API/model controls
+- `generate`: generate a new image from a prompt (text only; accepts no input images)
+- `edit`: edit one or more existing images, or generate with reference images (`--image`, repeatable)
+- `generate-batch`: run many generation jobs from a JSONL file
 
 Real API calls require **network access** + `OPENAI_API_KEY`. `--dry-run` does not.
 
 ## Quick start (works from any repo)
-Set a stable path to the skill CLI (default `CODEX_HOME` is `~/.codex`):
-
-```
-export CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
-export IMAGE_GEN="$CODEX_HOME/skills/.system/imagegen/scripts/image_gen.py"
-```
-
-Install dependencies into that environment with its package manager. In uv-managed environments, `uv pip install ...` remains the preferred path.
-
-## Quick start
+Commands in this file reference the bundled script by its skill-relative path, `scripts/image_gen.py`. Run them from the skill directory, or replace that path with the actual path to the skill's `scripts/image_gen.py`.
 
 Dry-run (no API call; no network required; does not require the `openai` package):
 
 ```bash
-python "$IMAGE_GEN" generate \
+python scripts/image_gen.py generate \
   --prompt "Test" \
   --out output/imagegen/test.png \
   --dry-run
@@ -40,26 +30,26 @@ Notes:
 Generate (requires `OPENAI_API_KEY` + network):
 
 ```bash
-python "$IMAGE_GEN" generate \
+python scripts/image_gen.py generate \
   --prompt "A cozy alpine cabin at dawn" \
   --size 1024x1024 \
   --out output/imagegen/alpine-cabin.png
 ```
 
-Edit:
+Edit (also used when input images are reference images rather than edit targets):
 
 ```bash
-python "$IMAGE_GEN" edit \
+python scripts/image_gen.py edit \
   --image input.png \
   --prompt "Replace only the background with a warm sunset" \
   --out output/imagegen/sunset-edit.png
 ```
 
 ## Guardrails
-- Use the bundled CLI directly (`python "$IMAGE_GEN" ...`) after activating the correct environment.
+- Use the bundled CLI directly (`python scripts/image_gen.py ...`) after activating the correct environment.
 - Do **not** create one-off runners (for example `gen_images.py`) unless the user explicitly asks for a custom wrapper.
 - **Never modify** `scripts/image_gen.py`. If something is missing, ask the user before doing anything else.
-- Do not silently downgrade from CLI `gpt-image-2` or built-in `image_gen` to CLI `gpt-image-1.5`; ask first unless the user explicitly requested `gpt-image-1.5`.
+- Do not silently switch from CLI `gpt-image-2` to CLI `gpt-image-1.5`; ask first unless the user explicitly requested `gpt-image-1.5`.
 
 ## Defaults
 - Model: `gpt-image-2`
@@ -72,7 +62,7 @@ python "$IMAGE_GEN" edit \
 
 ## gpt-image-2 size and model guidance
 
-`gpt-image-2` is the default model for new CLI fallback work.
+`gpt-image-2` is the default model for new CLI/API work.
 
 - Use `--quality low` for fast drafts, thumbnails, and quick iterations.
 - Use `--quality medium`, `--quality high`, or `--quality auto` for final assets, dense text, diagrams, identity-sensitive edits, and high-resolution outputs.
@@ -101,7 +91,7 @@ Popular `gpt-image-2` sizes:
 Fast draft:
 
 ```bash
-python "$IMAGE_GEN" generate \
+python scripts/image_gen.py generate \
   --prompt "A product thumbnail of a matte ceramic mug on a stone surface" \
   --quality low \
   --size 1024x1024 \
@@ -111,7 +101,7 @@ python "$IMAGE_GEN" generate \
 Final 2K landscape:
 
 ```bash
-python "$IMAGE_GEN" generate \
+python scripts/image_gen.py generate \
   --prompt "A polished landing-page hero image of a matte ceramic mug on a stone surface" \
   --quality high \
   --size 2048x1152 \
@@ -121,19 +111,37 @@ python "$IMAGE_GEN" generate \
 4K landscape:
 
 ```bash
-python "$IMAGE_GEN" generate \
+python scripts/image_gen.py generate \
   --prompt "A detailed architectural visualization at golden hour" \
   --size 3840x2160 \
   --quality high \
   --out output/imagegen/architecture-4k.png
 ```
 
-True transparent fallback request:
+Transparent background (default workflow):
+
+`gpt-image-2` does not support `background=transparent`. Generate on a flat chroma-key background, then remove it locally:
+
+```bash
+python scripts/image_gen.py generate \
+  --prompt "A clean product cutout on a flat solid green background (#00ff00)" \
+  --quality high \
+  --out tmp/imagegen/product-key.png
+
+python scripts/remove_chroma_key.py \
+  --input tmp/imagegen/product-key.png \
+  --out output/imagegen/product-cutout.png \
+  --key-color "#00ff00"
+```
+
+Use `--auto-key corners` or `--auto-key border` instead of `--key-color` when the key color is not known exactly. Output must be `.png` or `.webp`. Retry with `--soft-matte`, `--edge-feather`, `--edge-contract`, or `--spill-cleanup` if edges are rough or key-color spill remains.
+
+Native transparent request (ask first):
 
 Ask for confirmation before using this command unless the user explicitly requested `gpt-image-1.5`.
 
 ```bash
-python "$IMAGE_GEN" generate \
+python scripts/image_gen.py generate \
   --model gpt-image-1.5 \
   --prompt "A clean product cutout on a transparent background" \
   --background transparent \
@@ -141,10 +149,10 @@ python "$IMAGE_GEN" generate \
   --out output/imagegen/product-cutout.png
 ```
 
-Explain that CLI `gpt-image-2` does not support `background=transparent`, so transparent CLI output requires the confirmed `gpt-image-1.5` fallback.
+Explain that CLI `gpt-image-2` does not support `background=transparent`, so native transparent CLI output requires the confirmed `gpt-image-1.5` model.
 
-## Quality, input fidelity, and masks (CLI fallback only)
-These are explicit CLI controls. They are not built-in `image_gen` tool arguments.
+## Quality, input fidelity, and masks
+These are explicit CLI controls.
 
 - `--quality` works for `generate`, `edit`, and `generate-batch`: `low|medium|high|auto`
 - `--input-fidelity` is **edit-only** and validated as `low|high`; it is not supported for `gpt-image-2`
@@ -153,7 +161,7 @@ These are explicit CLI controls. They are not built-in `image_gen` tool argument
 Example:
 
 ```bash
-python "$IMAGE_GEN" edit \
+python scripts/image_gen.py edit \
   --model gpt-image-1.5 \
   --image input.png \
   --prompt "Change only the background" \
@@ -184,7 +192,7 @@ Mask notes:
 Generate with augmentation fields:
 
 ```bash
-python "$IMAGE_GEN" generate \
+python scripts/image_gen.py generate \
   --prompt "A minimal hero image of a ceramic coffee mug" \
   --use-case "product-mockup" \
   --style "clean product photography" \
@@ -196,7 +204,7 @@ python "$IMAGE_GEN" generate \
 Generate + also write a downscaled copy for fast web loading:
 
 ```bash
-python "$IMAGE_GEN" generate \
+python scripts/image_gen.py generate \
   --prompt "A cozy alpine cabin at dawn" \
   --size 1024x1024 \
   --downscale-max-dim 1024 \
@@ -212,7 +220,7 @@ cat > tmp/imagegen/prompts.jsonl << 'EOF'
 {"prompt":"Gray wolf in profile in a snowy forest","use_case":"photorealistic-natural","composition":"eye-level","constraints":"no logos or trademarks; no watermark","size":"1024x1024"}
 EOF
 
-python "$IMAGE_GEN" generate-batch \
+python scripts/image_gen.py generate-batch \
   --input tmp/imagegen/prompts.jsonl \
   --out-dir output/imagegen/batch \
   --concurrency 5
@@ -236,7 +244,6 @@ Notes:
 - This CLI is intended for GPT Image models. Do not assume older non-GPT image-model behavior applies here.
 
 ## See also
-- API parameter quick reference for fallback CLI mode: `references/image-api.md`
-- Prompt examples shared across both top-level modes: `references/sample-prompts.md`
-- Network/sandbox notes for fallback CLI mode: `references/codex-network.md`
-- Built-in-first transparent image workflow: `SKILL.md`
+- API parameter quick reference: `references/image-api.md`
+- Prompt examples: `references/sample-prompts.md`
+- Transparent image workflow: `SKILL.md`

@@ -1,53 +1,41 @@
 ---
-name: "imagegen"
-description: "Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas."
+name: "gpt-image-gen"
+description: "Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when the agent should create a brand-new image, transform an existing image, or derive visual variants from references through the bundled scripts/image_gen.py CLI (requires OPENAI_API_KEY), and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas."
 ---
 
 # Image Generation Skill
 
 Generates or edits images for the current project (for example website assets, game assets, UI mockups, product mockups, wireframes, logo design, photorealistic images, or infographics).
 
-## Top-level modes and rules
+## CLI mode and rules
 
-This skill has exactly two top-level modes:
+This skill has a single execution path: the bundled `scripts/image_gen.py` CLI. It exposes three subcommands:
 
-- **Default built-in tool mode (preferred):** built-in `image_gen` tool for image generation, editing, and transparent-image requests. Does not require `OPENAI_API_KEY`.
-- **Fallback CLI mode:** `scripts/image_gen.py` CLI. Use when the user explicitly asks for or confirms the CLI/API/model path. Requires `OPENAI_API_KEY`.
-
-Within CLI fallback, the CLI exposes three subcommands:
-
-- `generate`
-- `edit`
-- `generate-batch`
+- `generate`: create a new image from a prompt (text only; accepts no input images)
+- `edit`: edit one or more existing images, or generate with reference images (`--image`, repeatable)
+- `generate-batch`: run many generation jobs from a JSONL file
 
 Rules:
-- Use the built-in `image_gen` tool by default for normal image generation and editing requests.
-- Do not switch to CLI fallback for ordinary quality, size, or file-path control.
-- For transparent images, ask built-in `image_gen` for a transparent background and preserve the generated alpha.
-- Never silently switch from built-in `image_gen` or CLI `gpt-image-2` to CLI `gpt-image-1.5`; ask the user first unless they explicitly requested `gpt-image-1.5`.
-- The word `batch` by itself does not mean CLI fallback. If the user asks for many assets or says to batch-generate assets without explicitly asking for CLI/API/model controls, stay on the built-in path and issue one built-in call per requested asset or variant.
-- If the built-in tool fails or is unavailable, tell the user the CLI fallback exists and that it requires `OPENAI_API_KEY`. Proceed only if the user explicitly asks for that fallback.
-- If the user explicitly asks for CLI mode, use the bundled `scripts/image_gen.py` workflow. Do not create one-off SDK runners.
+- Use the bundled `scripts/image_gen.py` CLI for all image generation and editing. Do not create one-off SDK runners.
+- Live API calls require `OPENAI_API_KEY` and network access. `--dry-run` does not.
 - Never modify `scripts/image_gen.py`. If something is missing, ask the user before doing anything else.
+- Never silently switch from `gpt-image-2` to `gpt-image-1.5`; ask the user first unless they explicitly requested `gpt-image-1.5`. For transparent output, follow the transparent workflow below.
+- Use `generate` when there are no input images. Any request with input images (edit targets or reference images) goes through `edit --image`.
+- Use `--n` for variants of one prompt; use `generate-batch` for many distinct prompts/assets.
+- Always pass `--out` (or `--out-dir`) to a deliberate path. Reruns fail if the target file already exists unless `--force` is passed.
 
-Built-in save-path policy:
-- In built-in tool mode, Codex saves generated images under `$CODEX_HOME/*` by default.
-- Do not describe or rely on OS temp as the default built-in destination.
-- Do not describe or rely on a destination-path argument (if any) on the built-in `image_gen` tool. If a specific location is needed, generate first and then move or copy the selected output from `$CODEX_HOME/generated_images/...`.
-- Save-path precedence in built-in mode:
-  1. If the user names a destination, move or copy the selected output there.
-  2. If the image is meant for the current project, move or copy the final selected image into the workspace before finishing.
-  3. If the image is only for preview or brainstorming, render it inline; the underlying file can remain at the default `$CODEX_HOME/*` path.
-- Never leave a project-referenced asset only at the default `$CODEX_HOME/*` path.
+CLI output policy:
+- Write final artifacts under `output/imagegen/`. Use `tmp/imagegen/` for intermediate files (for example JSONL batches) and delete them when done.
+- Use `--out` or `--out-dir` to control output paths; keep filenames stable and descriptive.
 - Do not overwrite an existing asset unless the user explicitly asked for replacement; otherwise create a sibling versioned filename such as `hero-v2.png` or `item-icon-edited.png`.
+- Never leave a project-referenced asset only in `tmp/imagegen/` or at the default `output/imagegen/output.png` path.
 
-Shared prompt guidance for both modes lives in `references/prompting.md` and `references/sample-prompts.md`.
-
-Fallback-only docs/resources for CLI mode:
+Prompt guidance lives in `references/prompting.md` and `references/sample-prompts.md`.
+CLI docs and scripts:
 - `references/cli.md`
 - `references/image-api.md`
-- `references/codex-network.md`
 - `scripts/image_gen.py`
+- `scripts/remove_chroma_key.py`
 
 ## When to use
 - Generate a new image (concept art, product shot, cover, website hero)
@@ -70,51 +58,54 @@ Think about two separate questions:
 
 Intent:
 - If the user wants to modify an existing image while preserving parts of it, treat the request as **edit**.
-- If the user provides images only as references for style, composition, mood, or subject guidance, treat the request as **generate**.
-- If the user provides no images, treat the request as **generate**.
+- If the user provides images only as references for style, composition, mood, or subject guidance, treat the request as **generate** intent, but run it through the `edit` subcommand because `generate` accepts no input images.
+- If the user provides no images, treat the request as **generate** and use the `generate` subcommand.
 
-Built-in edit semantics:
-- Built-in edit mode is for images already visible in the conversation context, such as attached images or images generated earlier in the thread.
-- If the user wants to edit a local image file with the built-in tool, first load it with built-in `view_image` tool so the image is visible in the conversation context, then proceed with the built-in edit flow.
-- Do not promise arbitrary filesystem-path editing through the built-in tool.
-- If a local file still needs direct file-path control, masks, or other explicit CLI-only parameters, use the explicit CLI fallback only when the user asks for it.
+CLI edit semantics:
+- Pass each input image with a repeated `--image` flag; order is meaningful, so label each image by index and role in the prompt (`Image 1: edit target`, `Image 2: style reference`).
+- Use `--mask` (a single PNG with an alpha channel, same size as the first input image) when the edit needs a mask. Masking is prompt-guided; do not promise exact pixel-perfect mask boundaries.
+- Do not pass `--input-fidelity` with `gpt-image-2`; it always uses high fidelity for image inputs. `--input-fidelity` is edit-only and requires a model that supports it (`gpt-image-1.5` or older).
 - For edits, preserve invariants aggressively and save non-destructively by default.
 
 Execution strategy:
-- In the built-in default path, produce many assets or variants by issuing one `image_gen` call per requested asset or variant.
-- In the CLI fallback path, use the CLI `generate-batch` subcommand only when the user explicitly chose CLI mode and needs many prompts/assets.
-- For many distinct assets, do not use `n` as a substitute for separate prompts. `n` is for variants of one prompt; distinct assets need distinct built-in calls or distinct CLI `generate-batch` jobs.
+- Single asset: `generate` or `edit` with `--out`.
+- Many distinct assets: one JSONL line per distinct asset and run `generate-batch --input <jsonl> --out-dir <dir>`.
+- Variants of one prompt: `--n` (1-10). Do not use `n` as a substitute for separate prompts; distinct assets need distinct prompts/jobs.
 
 Assume the user wants a new image unless they clearly ask to change an existing one.
 
 ## Workflow
-1. Decide the top-level mode: built-in by default, including transparent-output requests; fallback CLI only if explicitly requested or confirmed.
-2. Decide the intent: `generate` or `edit`.
+1. Confirm the request maps to CLI mode and that `OPENAI_API_KEY` is available; if the key is missing, follow the setup steps under "Environment" below.
+2. Decide the intent: `generate` or `edit` (any input images -> `edit`).
 3. Decide whether the output is preview-only or meant to be consumed by the current project.
-4. Decide the execution strategy: single asset vs repeated built-in calls vs CLI `generate-batch`.
+4. Decide the execution strategy: single `generate`/`edit`, `--n` variants, or `generate-batch`.
 5. Collect inputs up front: prompt(s), exact text (verbatim), constraints/avoid list, and any input images.
 6. For every input image, label its role explicitly:
    - reference image
    - edit target
    - supporting insert/style/compositing input
-7. If the edit target is only on the local filesystem and you are staying on the built-in path, inspect it with `view_image` first so the image is available in conversation context.
-8. If the user asked for a photo, illustration, sprite, product image, banner, or other explicitly raster-style asset, use `image_gen` rather than substituting SVG/HTML/CSS placeholders. If the request is for an icon, logo, or UI graphic that should match existing repo-native SVG/vector/code assets, prefer editing those directly instead.
-9. Augment the prompt based on specificity:
+7. If the user asked for a photo, illustration, sprite, product image, banner, or other explicitly raster-style asset, use the CLI rather than substituting SVG/HTML/CSS placeholders. If the request is for an icon, logo, or UI graphic that should match existing repo-native SVG/vector/code assets, prefer editing those directly instead.
+8. Augment the prompt based on specificity:
    - If the user's prompt is already specific and detailed, normalize it into a clear spec without adding creative requirements.
    - If the user's prompt is generic, add tasteful augmentation only when it materially improves output quality.
-10. Use the built-in `image_gen` tool by default.
-11. For transparent-output requests, ask built-in `image_gen` for a transparent background and preserve the generated alpha channel.
-12. Inspect outputs and validate: subject, style, composition, text accuracy, and invariants/avoid items.
-13. Iterate with a single targeted change, then re-check.
-14. For preview-only work, render the image inline; the underlying file may remain at the default `$CODEX_HOME/generated_images/...` path.
-15. For project-bound work, move or copy the selected artifact into the workspace and update any consuming code or references. Never leave a project-referenced asset only at the default `$CODEX_HOME/generated_images/...` path.
-16. For batches or multi-asset requests, persist every requested deliverable final in the workspace unless the user explicitly asked to keep outputs preview-only. Discarded variants do not need to be kept unless requested.
-17. If the user explicitly chooses or confirms the CLI fallback, then use the fallback-only docs for model, quality, size, `input_fidelity`, masks, output format, output paths, and network setup.
-18. Always report the final saved path(s) for any workspace-bound asset(s), plus the final prompt or prompt set and whether the built-in tool or fallback CLI mode was used.
+9. Run the bundled CLI (`generate`, `edit`, or `generate-batch`) with an explicit `--out` or `--out-dir`. Use `--dry-run` to preview the payload and output paths without calling the API.
+10. For transparent-output requests, follow the transparent workflow below.
+11. Inspect outputs and validate: subject, style, composition, text accuracy, and invariants/avoid items.
+12. Iterate with a single targeted change, then re-check.
+13. For preview-only work, show the image inline; the file can remain where `--out` wrote it.
+14. For project-bound work, write the final artifact under `output/imagegen/` (or the user's requested path) and update any consuming code or references. Never leave a project-referenced asset only at the default `output/imagegen/output.png` path.
+15. For batches or multi-asset requests, persist every requested deliverable final in the workspace unless the user explicitly asked to keep outputs preview-only. Discarded variants do not need to be kept unless requested.
+16. Always report the final saved path(s) for any workspace-bound asset(s), plus the final prompt or prompt set and that the bundled CLI was used.
 
 ## Transparent image requests
 
-Ask built-in `image_gen` for a genuinely transparent background and preserve its alpha.
+CLI `gpt-image-2` does not support `background=transparent`. Default workflow:
+
+1. Generate with `gpt-image-2` on a flat, uniform chroma-key background that contrasts with the subject (for example a solid green or magenta backdrop), and state the background color explicitly in the prompt. Keep the subject away from the key color.
+2. Run `python scripts/remove_chroma_key.py --input <generated.png> --out output/imagegen/<cutout>.png --key-color "#00ff00"` (or `--auto-key corners` / `--auto-key border`) to convert the key color to alpha. Output must be `.png` or `.webp`.
+3. Inspect the result for halos, key-color spill, or eaten edges; retry with `--soft-matte`, `--edge-feather`, `--edge-contract`, or `--spill-cleanup` as needed.
+
+If the user needs native/true transparency, the subject is too complex for clean chroma-key removal, or local background removal fails validation: explain the tradeoff and ask before switching to `gpt-image-1.5` with `--background transparent --output-format png`. Switch without asking only if the user explicitly requested `gpt-image-1.5`.
 
 ## Prompt augmentation
 
@@ -162,14 +153,14 @@ Edit:
 - identity-preserve — try-on, person-in-scene; lock face/body/pose.
 - precise-object-edit — remove/replace a specific element (including interior swaps).
 - lighting-weather — time-of-day/season/atmosphere changes only.
-- background-extraction — transparent background / clean cutout. Ask built-in `image_gen` for actual transparency.
+- background-extraction — transparent background / clean cutout. Follow the transparent workflow above.
 - style-transfer — apply reference style while changing subject/scene.
 - compositing — multi-image insert/merge with matched lighting/perspective.
 - sketch-to-render — drawing/line art to photoreal render.
 
 ## Shared prompt schema
 
-Use the following labeled spec as shared prompt scaffolding for both top-level modes:
+Use the following labeled spec as prompt scaffolding:
 
 ```text
 Use case: <taxonomy slug>
@@ -190,8 +181,8 @@ Avoid: <negative constraints>
 
 Notes:
 - `Asset type` and `Input images` are prompt scaffolding, not dedicated CLI flags.
-- `Scene/backdrop` refers to the visual setting. It is not the same as the fallback CLI `background` parameter, which controls output transparency behavior.
-- Fallback-only execution notes such as `Quality:`, `Input fidelity:`, masks, output format, and output paths belong in the CLI path only. Do not treat them as built-in `image_gen` tool arguments.
+- `Scene/backdrop` refers to the visual setting. It is not the same as the CLI `--background` parameter, which controls output transparency behavior.
+- Execution controls such as `Quality:`, `Input fidelity:`, masks, output format, and output paths are CLI flags (`--quality`, `--input-fidelity`, `--mask`, `--output-format`, `--out`/`--out-dir`), not prompt fields.
 
 Augmentation rules:
 - Keep it short.
@@ -232,18 +223,18 @@ Constraints: change only the background; keep the product and its edges unchange
 - Iterate with single-change follow-ups.
 - If the prompt is generic, add only the extra detail that will materially help.
 - If the prompt is already detailed, normalize it instead of expanding it.
-- For CLI fallback only, see `references/cli.md` and `references/image-api.md` for model, `quality`, `input_fidelity`, masks, output format, and output-path guidance.
-- For transparent images, ask built-in `image_gen` for actual transparency and preserve its alpha.
+- See `references/cli.md` and `references/image-api.md` for model, `quality`, `input_fidelity`, masks, output format, and output-path guidance.
+- For transparent images, follow the transparent workflow above.
 
-More principles shared by both modes: `references/prompting.md`.
-Copy/paste specs shared by both modes: `references/sample-prompts.md`.
+More principles: `references/prompting.md`.
+Copy/paste specs: `references/sample-prompts.md`.
 
 ## Guidance by asset type
 Asset-type templates (website assets, game assets, wireframes, logo) are consolidated in `references/sample-prompts.md`.
 
-## gpt-image-2 guidance for CLI fallback
+## gpt-image-2 guidance
 
-The fallback CLI defaults to `gpt-image-2`.
+The CLI defaults to `gpt-image-2`.
 
 - Use `gpt-image-2` for new CLI/API workflows unless the user confirms a different model.
 - CLI `gpt-image-2` does not support `background=transparent`; ask before using `gpt-image-1.5` unless the user explicitly requested that model.
@@ -264,10 +255,9 @@ Popular `gpt-image-2` sizes:
 - `2160x3840` 4K portrait
 - `auto`
 
-## Fallback CLI mode only
+## CLI conventions
 
 ### Temp and output conventions
-These conventions apply only to the CLI fallback. They do not describe built-in `image_gen` output behavior.
 - Use `tmp/imagegen/` for intermediate files (for example JSONL batches); delete them when done.
 - Write final artifacts under `output/imagegen/`.
 - Use `--out` or `--out-dir` to control output paths; keep filenames stable and descriptive.
@@ -291,7 +281,6 @@ Portability note:
 
 ### Environment
 - `OPENAI_API_KEY` must be set for live API calls.
-- Do not ask the user for `OPENAI_API_KEY` when using the built-in `image_gen` tool.
 - Never ask the user to paste the full key in chat. Ask them to set it locally and confirm when ready.
 
 If the key is missing, give the user these steps:
@@ -304,12 +293,11 @@ If installation is not possible in this environment, tell the user which depende
 ### Script-mode notes
 - CLI commands + examples: `references/cli.md`
 - API parameter quick reference: `references/image-api.md`
-- Network approvals / sandbox settings for CLI mode: `references/codex-network.md`
 
 ## Reference map
-- `references/prompting.md`: shared prompting principles for both modes.
-- `references/sample-prompts.md`: shared copy/paste prompt recipes for both modes.
-- `references/cli.md`: fallback-only CLI usage via `scripts/image_gen.py`.
-- `references/image-api.md`: fallback-only API/CLI parameter reference.
-- `references/codex-network.md`: fallback-only network/sandbox troubleshooting for CLI mode.
-- `scripts/image_gen.py`: fallback-only CLI implementation. Use only when the user explicitly chooses or confirms CLI mode.
+- `references/prompting.md`: prompting principles.
+- `references/sample-prompts.md`: copy/paste prompt recipes.
+- `references/cli.md`: CLI usage via `scripts/image_gen.py`.
+- `references/image-api.md`: API/CLI parameter reference.
+- `scripts/image_gen.py`: CLI implementation.
+- `scripts/remove_chroma_key.py`: chroma-key background removal helper for transparent output.

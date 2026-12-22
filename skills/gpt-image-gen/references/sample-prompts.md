@@ -1,8 +1,6 @@
 # Sample prompts (copy/paste)
 
-These prompt recipes are shared across both top-level modes of the skill:
-- built-in `image_gen` tool (default)
-- `scripts/image_gen.py` CLI fallback for explicit or user-confirmed CLI/API/model requests
+These prompt recipes apply to the skill's `scripts/image_gen.py` CLI workflow.
 
 Use these as starting points. They are intentionally complete prompt recipes, not the default amount of augmentation to add to every user request.
 
@@ -13,10 +11,10 @@ When adapting a user's prompt:
 
 The labeled lines are prompt scaffolding, not a closed schema. `Asset type` and `Input images` are prompt-only scaffolding; the CLI does not expose them as dedicated flags.
 
-Execution details such as explicit CLI flags, `quality`, `input_fidelity`, masks, output formats, and local output paths depend on mode. Use built-in `image_gen` by default, request transparent backgrounds directly, and preserve the generated alpha; apply CLI-specific controls only when the user chooses or confirms that fallback.
+Execution details such as explicit CLI flags, `quality`, `input_fidelity`, masks, output formats, and local output paths are CLI controls: see `references/cli.md` and `references/image-api.md`. For transparent backgrounds, follow the chroma-key workflow in `SKILL.md`.
 
-CLI model notes:
-- `gpt-image-2` is the fallback CLI default for new workflows.
+Model notes:
+- `gpt-image-2` is the CLI default for new workflows.
 - `gpt-image-2` supports `quality` values `low`, `medium`, `high`, and `auto`.
 - For 4K-style `gpt-image-2` output, use `3840x2160` or `2160x3840`.
 - CLI `gpt-image-2` does not support `background=transparent`; ask before using `gpt-image-1.5` unless the user explicitly requested that model.
