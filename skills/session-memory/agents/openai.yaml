@@ -1,0 +1,6 @@
+interface:
+  display_name: "Session Memory"
+  short_description: "Save and recall reusable project lessons"
+  default_prompt: "Use $session-memory to save lessons from this conversation by topic."
+policy:
+  allow_implicit_invocation: false
