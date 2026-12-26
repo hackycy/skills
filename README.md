@@ -30,6 +30,7 @@ CLI 维护者参见[发布流程](AGENTS.md#cli-releases)。
 - [awesome-design-md](https://github.com/VoltAgent/awesome-design-md)
 - [andrej-karpathy-claude-md](https://github.com/multica-ai/andrej-karpathy-skills/blob/main/CLAUDE.md)
 - [awesome-prompts](https://github.com/ai-boost/awesome-prompts)
+- [awesome-social-media-skills](https://github.com/UnderleveledBuilder/awesome-social-media-skills)
 
 ## Links
 
