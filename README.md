@@ -10,6 +10,28 @@ pnpx skills@latest add hackycy/skills
 
 Learn more about the CLI usage at [skills](https://github.com/vercel-labs/skills).
 
+## Skills
+
+### Design
+
+- [product-interface-design](skills/design/product-interface-design/SKILL.md) — 为仪表盘、后台、SaaS 与数据界面建立设计方向、视觉层级和设计系统
+- [mobile-interface-design](skills/design/mobile-interface-design/SKILL.md) — 没有 UI 稿时，从产品需求直接设计并实现移动端优先界面
+- [gpt-image-gen](skills/design/gpt-image-gen/SKILL.md) — 通过内置 CLI 生成或编辑位图，管理本地图片服务配置
+
+### Engineering
+
+- [goal-loop](skills/engineering/goal-loop/SKILL.md) — 把收敛的 map、ADR、spec 或实现计划编译为按 Gate 执行的轻量控制面
+
+### Productivity
+
+- [hone-the-question](skills/productivity/hone-the-question/SKILL.md) — 把说不清的念头磨成可交接的任务说明
+- [session-memory](skills/productivity/session-memory/SKILL.md) — 保存和检索对话中的项目经验
+
+### Writing
+
+- [documentation-authoring](skills/writing/documentation-authoring/SKILL.md) — 建立、补充或重构技术文档的信息架构、内容边界与表达
+- [init-agents-md](skills/writing/init-agents-md/SKILL.md) — 基于项目证据创建或更新指定作用域的 AGENTS.md
+
 ## CLI
 
 - [Agent Notes](packages/agent-notes/README.md)

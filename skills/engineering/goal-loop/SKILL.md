@@ -57,4 +57,4 @@ bootstrap 只创建 G0 history，后续 Gate 通过时创建直接后继 history
 
 维护时使用 `python3 <skill-dir>/scripts/validate_goal_loop.py <effort-path>` 检查计划、baseline、runbook 当前事实、prompt 入口文件、Gate 线性状态和 pending transaction；提示词语义由 agent 审阅。执行态使用固定 prompt 中的 effort 本地入口。`recover` 只恢复控制面 transaction，不恢复代码、不重跑检查、不回滚工作区。
 
-脚本回归验证：在本仓库根目录运行 `python -m unittest discover -s skills/goal-loop/tests`。
+脚本回归验证：在本仓库根目录运行 `python -m unittest discover -s skills/engineering/goal-loop/tests`。

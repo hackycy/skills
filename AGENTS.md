@@ -3,7 +3,7 @@
 ## Project Structure & Module Organization
 
 This repository contains agent skills and TypeScript CLI packages. Each standalone skill is self-contained in
-`skills/<skill-name>/`: `SKILL.md` is the entry point, `agents/openai.yaml`
+`skills/<category>/<skill-name>/`: `SKILL.md` is the entry point, `agents/openai.yaml`
 contains agent metadata when needed, and `references/` or `rules/` holds
 supporting material. Keep a skill's documentation and its supporting files in
 that directory. CLI packages live in `packages/`; `packages/agent-notes/`
@@ -15,8 +15,21 @@ When maintaining Agent Notes, read [its package guidelines](packages/agent-notes
 for the product constraints, contract references and change-specific validation.
 
 Use lowercase kebab-case for skill directories and related files, for example
-`skills/product-interface-design/`. Keep Markdown links relative to the file
-that owns them.
+`skills/design/product-interface-design/`. Keep Markdown links relative to the
+file that owns them.
+
+## Skill Categories
+
+Every skill lives in one category directory under `skills/`:
+
+- `design/` — interface design and visual asset generation.
+- `engineering/` — planning and executing code work.
+- `productivity/` — thinking, clarification and memory workflows.
+- `writing/` — technical documentation and contributor guides.
+
+Place each new skill in one category. Use `in-progress/` and `deprecated/` only
+when a skill actually needs that lifecycle state; do not create empty lifecycle
+directories.
 
 ## Install, Lint, and Type-Check
 
