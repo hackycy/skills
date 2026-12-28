@@ -8,69 +8,7 @@
   <script defer src="/app.js"></script>
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <svg viewBox="0 0 32 32" width="32" height="32" fill="none" aria-hidden="true">
-        <rect width="32" height="32" rx="9" fill="currentColor"/>
-        <path d="M6 22l7-9 5 6 3-4 5 7H6Z" fill="var(--surface)"/>
-        <circle cx="21" cy="10" r="2.6" fill="var(--surface)"/>
-      </svg>
-      GPT Image Gen
-    </div>
-    <span class="local">本地配置</span>
-  </header>
-  <main>
-    <section id="manager" hidden>
-      <div class="row">
-        <h1>服务配置</h1>
-        <button id="add">＋ 新增配置</button>
-      </div>
-      <p>新任务使用当前启用的服务。切换配置不会影响正在生成的图片。</p>
-      <article id="recovery" hidden>
-        <h2 id="recovery-title"></h2>
-        <p id="recovery-help"></p>
-        <div class="buttons">
-          <button id="rebuild">重建本机密钥</button>
-          <button id="refresh" class="primary">重新检查</button>
-        </div>
-      </article>
-      <div id="list"></div>
-      <div class="row bottom">
-        <span class="note">更改即时保存，完成后将关闭本地服务。</span>
-        <button class="primary" id="finish">完成配置</button>
-      </div>
-    </section>
-    <section id="editor" hidden>
-      <h1 id="heading">新增配置</h1>
-      <p>连接可信的图片生成服务，设置默认使用的模型。</p>
-      <form id="form" autocomplete="off">
-        <label for="name">配置名称</label>
-        <input id="name" required maxlength="100" placeholder="例如，工作账户">
-        <label for="url">Base URL</label>
-        <input id="url" type="url" required spellcheck="false" placeholder="https://api.openai.com/v1">
-        <small>填写 API 根地址，保留服务商要求的版本路径。</small>
-        <label for="key">API Key</label>
-        <div class="secret">
-          <input id="key" type="password" autocomplete="new-password" spellcheck="false">
-          <button type="button" id="reveal">显示</button>
-        </div>
-        <small id="hint"></small>
-        <label for="model">默认模型</label>
-        <input id="model" list="models" spellcheck="false" required pattern="gpt-image-.+" placeholder="gpt-image-2">
-        <datalist id="models">
-          <option value="gpt-image-2"></option><option value="gpt-image-1.5"></option>
-          <option value="gpt-image-1"></option><option value="gpt-image-1-mini"></option>
-        </datalist>
-        <label class="check"><input type="checkbox" id="activate"> 保存后启用</label>
-        <div class="buttons">
-          <button type="button" id="cancel">取消</button>
-          <button class="primary" type="submit">保存配置</button>
-        </div>
-      </form>
-    </section>
-    <div id="error" role="alert" hidden></div>
-    <p id="notice" role="status">正在加载配置…</p>
-    <footer>首次保存时按需生成本机密钥，之后无需解锁。配置和本机密钥分开存放。同时读取两份文件即可解密 API Key，请分开保管备份。</footer>
-  </main>
+  <div id="app"><p class="boot">正在加载配置…</p></div>
+  <div id="toasts" class="toast-region" aria-live="polite"></div>
 </body>
 </html>
