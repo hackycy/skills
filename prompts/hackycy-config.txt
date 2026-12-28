@@ -1,0 +1,3 @@
+用户配置、用户持久化数据和项目级配置与数据分别存放在 `~/.hackycy/<类别>/<名称>/`、`~/.local/share/hackycy/<类别>/<名称>/` 和项目根目录下的 `.hackycy/<类别>/<名称>/`，已有路径和宿主约定优先。
+
+Store user configuration in `~/.hackycy/<category>/<name>/`, persistent user data in `~/.local/share/hackycy/<category>/<name>/`, and project-level configuration and data in `.hackycy/<category>/<name>/` at the project root, with existing paths and host conventions taking precedence.
