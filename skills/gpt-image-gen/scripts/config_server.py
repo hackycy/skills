@@ -84,7 +84,11 @@ class Handler(BaseHTTPRequestHandler):
                     server.finished = True
                     return
                 match = re.fullmatch(r"/api/profiles/([a-f0-9-]{36})(/activate)?", self.path)
-                if self.path == "/api/profiles" and self.command == "POST":
+                if self.path == "/api/master-key/rebuild" and self.command == "POST":
+                    if data.get("confirm") is not True:
+                        raise store.ConfigError("请明确确认重建本机密钥。")
+                    store.rebuild_master_key()
+                elif self.path == "/api/profiles" and self.command == "POST":
                     store.save(data)
                 elif match and match[2] and self.command == "POST":
                     store.activate(match[1])

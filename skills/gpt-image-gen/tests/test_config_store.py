@@ -1,8 +1,11 @@
+import base64
+import hashlib
 import json
 import os
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,7 +20,9 @@ class StoreTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        patcher = patch.object(store, "CONFIG_PATH", Path(temp.name) / "settings/config.json")
+        home = Path(temp.name)
+        patcher = patch.multiple(store, CONFIG_PATH=home / "settings/config.json",
+                                 MASTER_KEY_PATH=home / "private/master.key")
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -39,13 +44,20 @@ class StoreTests(unittest.TestCase):
     def test_key_protection_and_repair(self):
         store.save(PROFILE)
         path = store.CONFIG_PATH
+        master = store.MASTER_KEY_PATH.read_bytes()
+        self.assertEqual(len(master), 32)
         if os.name == "posix":
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+            for file in (path, store.MASTER_KEY_PATH):
+                self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(file.parent.stat().st_mode & 0o777, 0o700)
         for output in (path.read_text(), str(store.listing()), str(store.status())):
             self.assertNotIn(PROFILE["api_key"], output)
+            self.assertNotIn(master.hex(), output)
+            self.assertNotIn(base64.b64encode(master).decode(), output)
         config = store.load()
+        self.assertEqual(config["version"], 2)
         profile = store.active(config)
+        self.assertEqual(profile["api_key_encrypted"]["key_id"], hashlib.sha256(master).hexdigest())
         stored_id = profile["id"]
         store.save(dict(PROFILE, api_key="", name="renamed"), stored_id)
         self.assertEqual(store.connection()["api_key"], PROFILE["api_key"])
@@ -57,6 +69,131 @@ class StoreTests(unittest.TestCase):
         self.assertFalse(store.listing()["profiles"][0]["key_valid"])
         store.save(dict(PROFILE, api_key="replacement"), stored_id)
         self.assertEqual(store.connection()["api_key"], "replacement")
+        self.assertEqual(master, store.MASTER_KEY_PATH.read_bytes())
+
+    def test_read_only_and_rejected_first_save(self):
+        self.assertEqual(store.listing()["master_key_status"], "uninitialized")
+        self.assertEqual(store.status()["status"], "unconfigured")
+        self.assertEqual(store.preview_model(), store.DEFAULT_MODEL)
+        self.assertFalse(store.CONFIG_PATH.parent.exists())
+        self.assertFalse(store.MASTER_KEY_PATH.parent.exists())
+        with self.assertRaises(store.ConfigError):
+            store.save(dict(PROFILE, api_key="two words"))
+        with self.assertRaises(store.ConfigError):
+            store.rebuild_master_key()
+        self.assertFalse(store.CONFIG_PATH.exists())
+        self.assertFalse(store.MASTER_KEY_PATH.parent.exists())
+
+    def test_copying_settings_between_users_does_not_transfer_access(self):
+        store.save(PROFILE)
+        source = store.CONFIG_PATH.read_bytes()
+        source_master = store.MASTER_KEY_PATH.read_bytes()
+        with tempfile.TemporaryDirectory() as other, patch.multiple(
+            store, CONFIG_PATH=Path(other) / "settings/config.json",
+            MASTER_KEY_PATH=Path(other) / "private/master.key",
+        ):
+            store.save(PROFILE)
+            other_master = store.MASTER_KEY_PATH.read_bytes()
+            self.assertNotEqual(source_master, other_master)
+            store.CONFIG_PATH.write_bytes(source)
+            self.assertEqual(store.listing()["master_key_status"], "invalid")
+            with self.assertRaises(store.ConfigError):
+                store.connection()
+            self.assertEqual(store.MASTER_KEY_PATH.read_bytes(), other_master)
+        self.assertEqual(store.connection()["api_key"], PROFILE["api_key"])
+
+    def test_missing_master_and_profile_recovery(self):
+        store.save(PROFILE)
+        store.save(dict(PROFILE, name="second"))
+        before = store.load()
+        first, second = before["profiles"]
+        original = store.MASTER_KEY_PATH.read_bytes()
+        store.MASTER_KEY_PATH.unlink()
+        self.assertEqual(store.status()["status"], "invalid_config")
+        self.assertEqual(store.listing()["master_key_status"], "missing")
+        self.assertEqual(store.preview_model(), PROFILE["model"])
+        for action in (store.connection, lambda: store.save(PROFILE, first["id"]),
+                       lambda: store.save(dict(PROFILE, name="third"))):
+            with self.assertRaises(store.ConfigError):
+                action()
+        self.assertFalse(store.MASTER_KEY_PATH.exists())
+        self.assertEqual(store.load(), before)
+
+        store.rebuild_master_key()
+        self.assertNotEqual(store.MASTER_KEY_PATH.read_bytes(), original)
+        self.assertEqual(store.load()["profiles"], before["profiles"])
+        self.assertEqual(store.listing()["master_key_status"], "ready")
+        self.assertFalse(any(p["key_valid"] for p in store.listing()["profiles"]))
+        self.assertEqual(store.status()["status"], "invalid_config")
+        with self.assertRaises(store.ConfigError):
+            store.activate(second["id"])
+        with self.assertRaises(store.ConfigError):
+            store.save(dict(PROFILE, api_key=""), first["id"])
+        store.save(dict(PROFILE, api_key="new"), first["id"])
+        self.assertEqual(store.connection()["api_key"], "new")
+        self.assertEqual(store.load()["profiles"][1], second)
+        self.assertEqual([p["key_valid"] for p in store.listing()["profiles"]], [True, False])
+        store.save(dict(PROFILE, name="second", api_key="other"), second["id"])
+        store.activate(second["id"])
+        self.assertEqual(store.connection()["api_key"], "other")
+
+    def test_missing_master_takes_priority_over_profile_selection(self):
+        store.save(PROFILE)
+        store.save(dict(PROFILE, name="other"))
+        store.delete(store.load()["active_profile_id"])
+        self.assertEqual(store.status()["status"], "no_active_profile")
+        store.MASTER_KEY_PATH.unlink()
+        self.assertEqual(store.status()["status"], "invalid_config")
+        with self.assertRaisesRegex(store.ConfigError, "本机密钥缺失"):
+            store.connection()
+
+    def test_wrong_or_damaged_master_is_never_replaced(self):
+        store.save(PROFILE)
+        path = store.MASTER_KEY_PATH
+        before = store.load()
+        original = path.read_bytes()
+        for bad in (b"truncated", os.urandom(32)):
+            path.write_bytes(bad)
+            self.assertEqual(store.status()["status"], "invalid_config")
+            self.assertEqual(store.listing()["master_key_status"], "invalid")
+            for action in (store.connection, store.rebuild_master_key,
+                           lambda: store.save(PROFILE, before["active_profile_id"])):
+                with self.assertRaises(store.ConfigError):
+                    action()
+            self.assertEqual(path.read_bytes(), bad)
+            self.assertEqual(store.load(), before)
+        path.write_bytes(original)
+        if os.name == "posix":
+            path.chmod(0o644)
+            self.assertEqual(store.listing()["master_key_status"], "invalid")
+            with self.assertRaises(store.ConfigError):
+                store.connection()
+            path.chmod(0o600)
+        self.assertEqual(store.connection()["api_key"], PROFILE["api_key"])
+
+    def test_concurrent_first_save(self):
+        def save(index):
+            store.save(dict(PROFILE, name=str(index)))
+            return store.MASTER_KEY_PATH.read_bytes()
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            keys = list(pool.map(save, range(4)))
+        self.assertEqual(set(keys), {store.MASTER_KEY_PATH.read_bytes()})
+        self.assertEqual(len(store.load()["profiles"]), 4)
+        self.assertTrue(all(p["key_valid"] for p in store.listing()["profiles"]))
+
+    def test_failed_initial_write_and_rebuild_leave_no_new_key(self):
+        with patch.object(os, "replace", side_effect=OSError), self.assertRaises(store.ConfigError):
+            store.save(PROFILE)
+        self.assertFalse(store.CONFIG_PATH.exists())
+        self.assertEqual(list(store.MASTER_KEY_PATH.parent.iterdir()), [])
+        store.save(PROFILE)
+        original = store.CONFIG_PATH.read_bytes()
+        store.MASTER_KEY_PATH.unlink()
+        with patch.object(os, "replace", side_effect=OSError), self.assertRaises(store.ConfigError):
+            store.rebuild_master_key()
+        self.assertEqual(store.CONFIG_PATH.read_bytes(), original)
+        self.assertEqual(list(store.MASTER_KEY_PATH.parent.iterdir()), [])
 
     def test_invalid_input_and_damaged_file(self):
         for url in ("http://example.com", "https://user@example.com", "https://a/?q=1",
@@ -69,7 +206,8 @@ class StoreTests(unittest.TestCase):
         store.save(PROFILE)
         with self.assertRaises(store.ConfigError):
             store.save(PROFILE)
-        for raw in ("oops", '{"version": 2}', '{"version":1,"profiles":[null]}'):
+        for raw in ("oops", '{"version":2}', '{"version":2,"profiles":[null]}',
+                    '{"version":1,"active_profile_id":null,"profiles":[]}'):
             store.CONFIG_PATH.write_text(raw)
             self.assertEqual(store.status()["status"], "invalid_config")
             with self.assertRaises(store.ConfigError):
@@ -81,4 +219,5 @@ class StoreTests(unittest.TestCase):
         with patch.object(os, "replace", side_effect=OSError), self.assertRaises(store.ConfigError):
             store.save(dict(PROFILE, name="other"))
         self.assertEqual(store.status()["profile_count"], 1)
-        self.assertEqual(list(store.CONFIG_PATH.parent.iterdir()), [store.CONFIG_PATH])
+        files = [p for p in store.CONFIG_PATH.parent.iterdir() if p.name != ".lock"]
+        self.assertEqual(files, [store.CONFIG_PATH])

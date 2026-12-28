@@ -45,6 +45,8 @@ button:hover { border-color: var(--brand); background: var(--tint) }
 .buttons { justify-content: flex-end; gap: 8px }
 form, article { background: var(--surface); padding: 24px; border: 1px solid var(--line); border-radius: 15px; margin-bottom: 16px }
 .active { border-color: var(--brand) }
+#recovery { overflow-wrap: anywhere; border-color: var(--danger) }
+#recovery h2, #rebuild { color: var(--danger) }
 .badge, code { padding: 3px 9px; border-radius: 6px; font-size: 13px }
 .badge { color: var(--brand); background: var(--tint) }
 code { background: var(--bg); overflow-wrap: anywhere }

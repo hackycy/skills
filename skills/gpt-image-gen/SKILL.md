@@ -56,6 +56,7 @@ CLI docs and scripts:
 
 Use the installed skill's absolute script path when working outside its directory. See [configuration and troubleshooting](references/configuration.md) for details.
 
+- This skill uses v2 profiles only. Set them up once in the local editor after upgrading. Leave v1 files untouched. The editor creates a separate local master key on first save. Never read or share the key file, or confirm a rebuild on the user's behalf.
 - For status questions, run `python scripts/image_gen.py config status --json` and report only the requested metadata. For explicit configuration changes, run `python scripts/image_gen.py config open` directly. Stop after management unless the user also requested images.
 - Before a live image task, run `config status --json`. On `ready`, use the active profile and its model unless the user specified a different model. Do not insert a default `--model` flag.
 - On `unconfigured` or `no_active_profile`, ask whether to open the local settings page. If declined, stop. On approval, run `config open` in a persistent terminal session. Keep it running while the user fills in the form. If the browser did not open, share the printed local link privately with the user.

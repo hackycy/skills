@@ -17,7 +17,7 @@
       </svg>
       GPT Image Gen
     </div>
-    <span class="local">本地设置</span>
+    <span class="local">本地配置 v2</span>
   </header>
   <main>
     <section id="manager" hidden>
@@ -26,6 +26,14 @@
         <button id="add">＋ 新增配置</button>
       </div>
       <p>新任务使用当前启用的服务。切换配置不会影响正在生成的图片。</p>
+      <article id="recovery" hidden>
+        <h2 id="recovery-title"></h2>
+        <p id="recovery-help"></p>
+        <div class="buttons">
+          <button id="rebuild">重建本机密钥</button>
+          <button id="refresh" class="primary">重新检查</button>
+        </div>
+      </article>
       <div id="list"></div>
       <div class="row bottom">
         <span class="note">更改即时保存，完成后将关闭本地服务。</span>
@@ -62,7 +70,7 @@
     </section>
     <div id="error" role="alert" hidden></div>
     <p id="notice" role="status">正在加载配置…</p>
-    <footer>配置保存在当前用户目录。API Key 使用 Skill 内置的固定密钥加密，拥有配置文件和 Skill 的人仍可解密。请妥善保管配置文件。</footer>
+    <footer>首次保存时自动生成本机密钥，之后无需解锁。v2 配置和本机密钥分开存放，能同时读取两份文件的人仍可解密 API Key。请分开保管备份。旧版配置不会自动导入。</footer>
   </main>
 </body>
 </html>

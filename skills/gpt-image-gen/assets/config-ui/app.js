@@ -56,20 +56,35 @@ function showList(data, message = '') {
   el('editor').hidden = true
   el('manager').hidden = false
   el('notice').textContent = message
+  const missing = data.master_key_status === 'missing'
+  const blocked = missing || data.master_key_status === 'invalid'
+  el('add').hidden = blocked
+  el('recovery').hidden = !blocked
+  el('rebuild').hidden = !missing
+  if (blocked) {
+    el('recovery-title').textContent = missing ? '找不到本机密钥' : '无法使用本机密钥'
+    el('recovery-help').textContent = (missing
+      ? '请先从备份还原原密钥，再点「重新检查」。没有备份时可重建密钥，之后需要逐项重新填写 API Key。'
+      : '请检查密钥文件和目录权限，并确认密钥与配置匹配。必要时先备份并移走异常文件，再点「重新检查」。')
+      + ' 文件位置为 ~/.local/share/gpt-image-gen-v2/master.key'
+  }
   const list = el('list')
   list.replaceChildren()
-  if (!data.active_profile_id) {
+  if (!blocked && !data.active_profile_id) {
     list.append(node('p', data.profiles.length ? '当前没有启用的服务，请选择一项启用。' : '尚未添加服务。'))
   }
   for (const profile of data.profiles) {
-    const active = profile.id === data.active_profile_id
+    const active = profile.id === data.active_profile_id && profile.key_valid
     const path = 'profiles/' + profile.id
     const card = node('article', '', active ? 'active' : '')
     const title = node('h2', profile.name)
     if (active) title.append(node('span', '使用中', 'badge'))
     const details = node('div', '', 'details')
-    details.append(node('code', profile.model), node('span',
-      profile.key_valid ? 'API Key 已设置' : '请重新填写 API Key', profile.key_valid ? '' : 'danger'))
+    const keyStatus = blocked ? '等待恢复本机密钥' : profile.key_valid ? 'API Key 已设置' : '请重新填写 API Key'
+    details.append(node('code', profile.model), node('span', keyStatus, profile.key_valid ? '' : 'danger'))
+    card.append(title, node('p', profile.base_url, 'url'), details)
+    list.append(card)
+    if (blocked) continue
     const actions = node('div', '', 'buttons')
     if (!active && profile.key_valid) {
       actions.append(button('启用', async () => {
@@ -82,8 +97,7 @@ function showList(data, message = '') {
         showList(await api(path, 'DELETE'), '已删除配置。')
       }
     }, 'danger'))
-    card.append(title, node('p', profile.base_url, 'url'), details, actions)
-    list.append(card)
+    card.append(actions)
   }
 }
 
@@ -92,7 +106,7 @@ function updateHint() {
   el('key').required = !unchanged || !editing.key_valid
   el('hint').textContent = !editing ? '仅向上方地址发送密钥，请确认该服务可信。'
     : !unchanged ? '服务地址已更改，请重新输入 API Key。'
-      : editing.key_valid ? '留空保留原密钥。' : '原密钥无法解密，请重新填写。'
+      : editing.key_valid ? '留空保留原 API Key，填写新值可替换。' : '请核对服务地址后重新填写 API Key。'
 }
 
 function edit(profile = null) {
@@ -120,6 +134,12 @@ el('reveal').onclick = () => {
   el('reveal').textContent = hidden ? '隐藏' : '显示'
 }
 el('add').onclick = () => run(() => edit())
+el('refresh').onclick = () => run(async () => showList(await api('profiles')))
+el('rebuild').onclick = () => run(async () => {
+  if (!confirm('确定重建本机密钥？新密钥无法解密原有 API Key。服务信息和原密文会保留，直到你逐项重新填写。')) return
+  const data = await api('master-key/rebuild', 'POST', { confirm: true })
+  showList(data, '已重建本机密钥。请编辑需要使用的服务，重新填写 API Key。')
+})
 el('cancel').onclick = () => run(() => showList(state))
 el('form').onsubmit = (event) => {
   event.preventDefault()
@@ -141,5 +161,5 @@ el('finish').onclick = () => run(async () => {
 })
 run(async () => {
   showList(await api('profiles'))
-  if (!state.profiles.length) edit()
+  if (!state.profiles.length && !el('add').hidden) edit()
 })

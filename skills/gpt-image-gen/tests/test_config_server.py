@@ -17,7 +17,9 @@ class ServerTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        patcher = patch.object(web.store, "CONFIG_PATH", Path(tmp.name) / "settings/config.json")
+        home = Path(tmp.name)
+        patcher = patch.multiple(web.store, CONFIG_PATH=home / "settings/config.json",
+                                 MASTER_KEY_PATH=home / "private/master.key")
         patcher.start()
         self.addCleanup(patcher.stop)
         self.server = web.SettingsServer()
@@ -42,6 +44,8 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(response.getheader("Cache-Control"), "no-store")
         self.assertNotIn("dummy-browser-key", payload)
         self.assertNotIn("ciphertext", payload)
+        if web.store.MASTER_KEY_PATH.exists():
+            self.assertNotIn(web.store.MASTER_KEY_PATH.read_bytes().hex(), payload)
         return json.loads(payload) if path.startswith("/api/") else payload
 
     def test_local_session(self):
@@ -54,6 +58,7 @@ class ServerTests(unittest.TestCase):
         self.request("POST", headers={"Content-Type": "text/plain"}, status=400)
         self.request(path="/../scripts/image_gen.py", status=404)
         self.assertFalse(self.request()["profiles"])
+        self.assertFalse(web.store.MASTER_KEY_PATH.exists())
 
     def test_timeout_and_browser_fallback(self):
         output = io.StringIO()
@@ -85,3 +90,25 @@ class ServerTests(unittest.TestCase):
         self.request("POST", "/api/finish")
         self.thread.join(2)
         self.assertFalse(self.thread.is_alive())
+
+    def test_rebuild_requires_missing_key_and_confirmation(self):
+        path = "/api/master-key/rebuild"
+        confirmation = {"confirm": True}
+        self.request("POST", path, confirmation, status=400)
+        profile = dict(name="test", base_url="https://example.org/v1", model="gpt-image-2",
+                       api_key="dummy-browser-key")
+        saved = self.request("POST", data=profile)
+        self.assertEqual(saved["master_key_status"], "ready")
+        self.request("POST", path, confirmation, status=400)
+        web.store.MASTER_KEY_PATH.unlink()
+        self.assertEqual(self.request()["master_key_status"], "missing")
+        self.request("POST", path, confirmation, headers={"X-Session-Token": ""}, status=403)
+        self.request("POST", path, confirmation, headers={"Origin": "https://example.org"}, status=403)
+        for data in ({}, {"confirm": False}, {"confirm": 1}):
+            self.request("POST", path, data, status=400)
+        self.assertFalse(web.store.MASTER_KEY_PATH.exists())
+        rebuilt = self.request("POST", path, confirmation)
+        self.assertFalse(rebuilt["profiles"][0]["key_valid"])
+        self.request("POST", path, confirmation, status=400)
+        restored = self.request("PUT", "/api/profiles/" + saved["active_profile_id"], profile)
+        self.assertTrue(restored["profiles"][0]["key_valid"])
