@@ -25,7 +25,7 @@ DEFAULT_CONCURRENCY = 5
 DEFAULT_DOWNSCALE_SUFFIX = "-web"
 DEFAULT_OUTPUT_PATH = "output/imagegen/output.png"
 
-ALLOWED_LEGACY_SIZES = {"1024x1024", "1536x1024", "1024x1536", "auto"}
+ALLOWED_STANDARD_SIZES = {"1024x1024", "1536x1024", "1024x1536", "auto"}
 ALLOWED_QUALITIES = {"low", "medium", "high", "auto"}
 ALLOWED_BACKGROUNDS = {"transparent", "opaque", "auto", None}
 ALLOWED_INPUT_FIDELITIES = {"low", "high", None}
@@ -158,7 +158,7 @@ def _validate_size(size: str, model: str) -> None:
         _validate_gpt_image_2_size(size)
         return
 
-    if size not in ALLOWED_LEGACY_SIZES:
+    if size not in ALLOWED_STANDARD_SIZES:
         _die(
             "size must be one of 1024x1024, 1536x1024, 1024x1536, or auto for this GPT Image model."
         )
@@ -527,7 +527,6 @@ def _job_output_paths(
 
 
 def _extract_retry_after_seconds(exc: Exception) -> Optional[float]:
-    # Best-effort: openai SDK errors vary by version. Prefer a conservative fallback.
     for attr in ("retry_after", "retry_after_seconds"):
         val = getattr(exc, attr, None)
         if isinstance(val, (int, float)) and val >= 0:

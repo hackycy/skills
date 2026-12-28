@@ -63,10 +63,9 @@ function showList(data, message = '') {
   el('rebuild').hidden = !missing
   if (blocked) {
     el('recovery-title').textContent = missing ? '找不到本机密钥' : '无法使用本机密钥'
-    el('recovery-help').textContent = (missing
+    el('recovery-help').textContent = missing
       ? '请先从备份还原原密钥，再点「重新检查」。没有备份时可重建密钥，之后需要逐项重新填写 API Key。'
-      : '请检查密钥文件和目录权限，并确认密钥与配置匹配。必要时先备份并移走异常文件，再点「重新检查」。')
-      + ' 文件位置为 ~/.local/share/gpt-image-gen-v2/master.key'
+      : '请检查密钥文件和目录权限，并确认密钥与配置匹配。必要时先备份并移走异常文件，再点「重新检查」。'
   }
   const list = el('list')
   list.replaceChildren()

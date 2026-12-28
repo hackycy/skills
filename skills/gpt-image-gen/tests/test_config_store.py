@@ -207,7 +207,7 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(store.ConfigError):
             store.save(PROFILE)
         for raw in ("oops", '{"version":2}', '{"version":2,"profiles":[null]}',
-                    '{"version":1,"active_profile_id":null,"profiles":[]}'):
+                    '{"version":null,"active_profile_id":null,"profiles":[]}'):
             store.CONFIG_PATH.write_text(raw)
             self.assertEqual(store.status()["status"], "invalid_config")
             with self.assertRaises(store.ConfigError):

@@ -15,8 +15,8 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 DEFAULT_MODEL = "gpt-image-2"
-CONFIG_PATH = Path.home() / ".config" / "gpt-image-gen-v2" / "config.json"
-MASTER_KEY_PATH = Path.home() / ".local/share/gpt-image-gen-v2" / "master.key"
+CONFIG_PATH = Path.home() / ".hackycy" / "skills" / "gpt-image-gen" / "config.json"
+MASTER_KEY_PATH = Path.home() / ".local/share/hackycy/skills/gpt-image-gen-v2" / "master.key"
 MISSING_KEY = "本机密钥缺失。请优先还原备份，或在配置页确认重建后逐项填写 API Key。"
 INVALID_KEY = "本机密钥格式、权限或指纹异常。请检查 master.key，必要时备份并移走异常文件。"
 
@@ -151,7 +151,7 @@ def load():
     except FileNotFoundError:
         return {"version": 2, "active_profile_id": None, "profiles": []}
     except (OSError, KeyError, TypeError, ValueError, ConfigError, RecursionError):
-        raise ConfigError(f"配置无法读取或版本不受支持，请先备份并检查 {CONFIG_PATH}") from None
+        raise ConfigError(f"配置无法读取或格式无效，请先备份并检查 {CONFIG_PATH}") from None
 
 
 @contextmanager

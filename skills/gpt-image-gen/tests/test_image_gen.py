@@ -35,8 +35,8 @@ class ImageTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
-        cfg = self.home / ".config/gpt-image-gen-v2/config.json"
-        master = self.home / ".local/share/gpt-image-gen-v2/master.key"
+        cfg = self.home / ".hackycy/skills/gpt-image-gen/config.json"
+        master = self.home / ".local/share/hackycy/skills/gpt-image-gen-v2/master.key"
         patcher = patch.multiple(store, CONFIG_PATH=cfg, MASTER_KEY_PATH=master)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -88,15 +88,19 @@ class ImageTests(unittest.TestCase):
         result = self.cli("config", "status", "--json", offline=True, ok=False)
         self.assertEqual(json.loads(result.stdout)["status"], "missing_dependency")
 
-    def test_v1_is_ignored_and_missing_master_blocks_live_requests(self):
-        legacy = self.home / ".config/gpt-image-gen/config.json"
-        legacy.parent.mkdir(parents=True)
-        original = b'{"version":1,"profiles":[],"active_profile_id":null}'
-        legacy.write_bytes(original)
+    def test_first_setup_creates_profile_and_master_key(self):
         result = self.cli("config", "status", "--json", ok=False)
         self.assertEqual(json.loads(result.stdout)["status"], "unconfigured")
         self.assertFalse(store.CONFIG_PATH.exists())
         self.assertFalse(store.MASTER_KEY_PATH.exists())
+
+        self.configure()
+        self.assertTrue(store.CONFIG_PATH.is_file())
+        self.assertTrue(store.MASTER_KEY_PATH.is_file())
+        result = self.cli("config", "status", "--json")
+        self.assertEqual(json.loads(result.stdout)["active_profile"]["name"], "local")
+
+    def test_missing_master_blocks_live_requests(self):
         server = self.configure()
         store.MASTER_KEY_PATH.unlink()
         result = self.cli("config", "status", "--json", ok=False)
@@ -111,8 +115,6 @@ class ImageTests(unittest.TestCase):
         store.save(dict(name="local", base_url=store.active(store.load())["base_url"],
                         model="gpt-image-2", api_key="dummy-local-key"), profile_id)
         self.cli("config", "status", "--json")
-        store.delete(profile_id)
-        self.assertEqual(legacy.read_bytes(), original)
 
     def test_edit_preview_with_damaged_config(self):
         store.CONFIG_PATH.parent.mkdir(parents=True)
