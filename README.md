@@ -26,6 +26,8 @@ Learn more about the CLI usage at [skills](https://github.com/vercel-labs/skills
 
 - [hone-the-question](skills/productivity/hone-the-question/SKILL.md) — 把说不清的念头磨成可交接的任务说明
 - [session-memory](skills/productivity/session-memory/SKILL.md) — 保存和检索对话中的项目经验
+- [reframe](skills/productivity/reframe/SKILL.md) — Teach the expert words for what the operator is building, borrow words from neighboring fields that solved the same problem, then rewrite their description with them. Use for /reframe.
+- [sharpen](skills/productivity/sharpen/SKILL.md) — Make a task deeper, not bigger, then rewrite the prompt. Use for /sharpen.
 
 ### Writing
 

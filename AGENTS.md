@@ -31,6 +31,18 @@ Place each new skill in one category. Use `in-progress/` and `deprecated/` only
 when a skill actually needs that lifecycle state; do not create empty lifecycle
 directories.
 
+## Skill 收录
+
+外部 skill 通过根目录清单 `skills-sources.ts`（或同结构的 `skills-sources.json`，二者只能存在一个）收录进 `skills/<category>/<name>/`。清单由人维护，脚本只读不写；`.agents/skills` 与 `skills-lock.json` 属于本地安装层，不受影响。
+
+- `pnpm skills sync [name] [--force]`：按清单收敛——收录新条目（解析 ref、复制目录、生成 `UPSTREAM.md`、复制上游 LICENSE、生成 `agents/openai.yaml`）、清理清单已删除的条目、移动改分类的目录、按锁定 commit 恢复缺失文件、刷新 README 条目。不推进上游 commit，不覆盖本地改写；`--force` 丢弃本地改写并重置到锁定版本。
+- `pnpm skills update [name] [--accept]`：解析 ref 最新提交；未改写文件直接 fast-forward，本地改写文件用 `git merge-file` 三方合并；有冲突时写入冲突标记且不推进锁定，人工解决后运行 `pnpm skills update <name> --accept`。
+- `pnpm skills check`：离线校验清单、`skills-sources.lock.json`、目录、frontmatter、`UPSTREAM.md`、许可证、`agents/openai.yaml` 与 README 索引；本地改写只提示，不算失败。
+
+清单条目字段：`source`（`owner/repo`、git URL 或本地 git 仓库路径）、`path`（上游 skill 目录）、`ref`（缺省为上游默认分支）、`category`（`skills/` 下已有目录）、`unlicensed`（确认无许可证时显式设为 `true`）、`openai`（`false` 关闭生成与校验，或覆盖对象 `{ displayName?, shortDescription?, defaultPrompt?, allowImplicitInvocation? }`）。frontmatter 要求 `name` 等于目录名且为 kebab-case（≤64 字符）、`description` 非空（≤1024 字符）；上游 `name` 与目标名不同时只重写 `name` 字段。`skills-sources.lock.json` 记录 `source`、`path`、`ref`、`commit` 与上游文件的基线 hash，需提交进 git。脚本在 `scripts/skills/`，测试用 `pnpm test:skills`。
+
+`agents/openai.yaml` 是派生文件：上游没有时由 `sync`/`update` 按本地 `SKILL.md` 派生（`display_name` = 目标名 Title Case，`short_description` = description 第一句；`disable-model-invocation: true` 映射为 `policy.allow_implicit_invocation: false`，否则不写 `policy`；`default_prompt` 只在 `openai.defaultPrompt` 提供时写入），每次刷新，勿手改，不入锁定。上游自带该文件时视为上游文件（进锁定、不生成不覆盖）。`check` 对未关闭的收录 skill 要求文件存在、schema 合法（`display_name` ≤64、`short_description`/`default_prompt` ≤1024）且与 `SKILL.md` 派生结果一致。
+
 ## Install, Lint, and Type-Check
 
 - `pnpm install` installs dependencies using the package manager pinned in `package.json`.

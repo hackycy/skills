@@ -1,0 +1,6 @@
+# 由 pnpm skills sync 根据 SKILL.md 生成，请勿手改。
+interface:
+  display_name: "Sharpen"
+  short_description: "Make a task deeper, not bigger, then rewrite the prompt"
+policy:
+  allow_implicit_invocation: false

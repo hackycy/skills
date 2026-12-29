@@ -5,7 +5,7 @@ export default antfu(
   {
     type: 'lib',
     ignores: [
-      '**/skills/**',
+      'skills/**',
       '.scratch/**',
     ],
     rules: {

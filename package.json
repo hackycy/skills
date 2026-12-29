@@ -19,7 +19,9 @@
     "lint": "eslint --cache .",
     "prepublishOnly": "pnpm build",
     "release": "tsx scripts/release/cli.ts",
+    "skills": "tsx scripts/skills/cli.ts",
     "test:release": "vitest run --dir scripts/release",
+    "test:skills": "vitest run --dir scripts/skills",
     "test": "vitest run --dir packages",
     "typecheck": "tsc",
     "prepare": "simple-git-hooks",
@@ -44,7 +46,8 @@
     "typescript": "catalog:cli",
     "vite": "catalog:cli",
     "vitest": "catalog:testing",
-    "vitest-package-exports": "catalog:testing"
+    "vitest-package-exports": "catalog:testing",
+    "yaml": "catalog:testing"
   },
   "simple-git-hooks": {
     "pre-commit": "pnpm i --frozen-lockfile --ignore-scripts && npx lint-staged"

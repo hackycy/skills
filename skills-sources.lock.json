@@ -1,0 +1,22 @@
+{
+  "skills": {
+    "reframe": {
+      "source": "cursor/plugins",
+      "path": "pstack/skills/reframe",
+      "ref": "main",
+      "commit": "572c11662fb2a377c3704d21a73bd0ab1034459f",
+      "files": {
+        "SKILL.md": "1e2e8a11da838c9169dae6fb71257041cf4e91d58862d1629354648b9bd458f3"
+      }
+    },
+    "sharpen": {
+      "source": "cursor/plugins",
+      "path": "pstack/skills/sharpen",
+      "ref": "main",
+      "commit": "572c11662fb2a377c3704d21a73bd0ab1034459f",
+      "files": {
+        "SKILL.md": "aac4f8e6a1ffd70e3763314db37d3c2eb0cfea08bc63e98907aca6dae0343031"
+      }
+    }
+  }
+}
