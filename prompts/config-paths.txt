@@ -1,0 +1,15 @@
+用户配置、用户持久化数据和项目级配置与数据分别存放在 `~/.<应用>/<类别>[/<名称>]/`、各系统的用户数据目录下的 `<应用>/<类别>[/<名称>]/` 和项目根目录下的 `.<应用>/<类别>[/<名称>]/`；`<名称>` 可按需省略。已有路径和宿主约定优先。
+
+用户数据目录遵循各系统约定：macOS 使用 `~/Library/Application Support`；Linux 遵循 XDG Base Directory 规范，仅当 `XDG_DATA_HOME` 是绝对路径时使用它，未设置、为空或为相对路径时使用 `~/.local/share`；Windows 遵循 LocalAppData 约定，仅当 `LOCALAPPDATA` 是绝对路径时使用它，缺失或不是绝对路径时回退至用户主目录下的 `AppData\Local`。
+
+用户主目录按 `USERPROFILE` → `HOME` → 系统主目录 API 的顺序解析，路径中的 `~` 表示解析出的用户主目录；安装脚本保留各自现有的主目录取值方式。
+
+项目级目录仅是位置约定，未明确要求时不实现项目级配置的发现、读取、合并或自动创建。
+
+Store user configuration in `~/.<app>/<category>[/<name>]/`, persistent user data in `<user data directory>/<app>/<category>[/<name>]/`, and project-level configuration and data in `.<app>/<category>[/<name>]/` at the project root; `<name>` may be omitted. Existing paths and host conventions take precedence.
+
+The user data directory follows each platform's convention: macOS uses `~/Library/Application Support`; Linux follows the XDG Base Directory specification and uses `XDG_DATA_HOME` only when it is an absolute path, falling back to `~/.local/share` when it is unset, empty, or relative; Windows follows the LocalAppData convention and uses `LOCALAPPDATA` only when it is an absolute path, falling back to `AppData\Local` under the user home directory when it is missing or not absolute.
+
+Resolve the user home directory in the order `USERPROFILE` → `HOME` → the system home directory API; `~` in these paths refers to the resolved user home directory. Install scripts keep their own existing home directory resolution.
+
+The project-level directory is a location convention only; do not implement project-level config discovery, reading, merging, or auto-creation unless explicitly requested.
