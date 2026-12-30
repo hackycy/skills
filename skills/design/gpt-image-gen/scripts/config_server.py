@@ -13,6 +13,7 @@ import config_store as store
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "config-ui"
 STATIC = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
+          "/messages.js": ("messages.js", "text/javascript"),
           "/app.js": ("app.js", "text/javascript")}
 IDLE_SECONDS = 600
 
@@ -52,10 +53,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def _error(self, status, code, message):
+        self._send(status, {"code": code, "error": message})
+
     def _handle(self):
         server = self.server
         if self.headers.get("Host") != server.origin[7:]:
-            return self._send(403, {"error": "非法访问地址。"})
+            return self._error(403, "invalid_host", "Invalid host address.")
         if self.command == "GET" and self.path in STATIC:
             name, mime = STATIC[self.path]
             return self._send(200, (ASSETS / name).read_bytes(), mime)
@@ -64,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if (not token.isascii() or not secrets.compare_digest(token, server.token)
                 or (origin != server.origin and (origin or self.command != "GET"))):
-            return self._send(403, {"error": "会话无效，请重新打开配置页面。"})
+            return self._error(403, "invalid_session", "Invalid session. Reopen the settings page.")
         try:
             data = {}
             if self.command != "GET":
@@ -77,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
 
             with server.lock:
                 if server.finished:
-                    return self._send(410, {"error": "会话已结束。"})
+                    return self._error(410, "session_ended", "The settings session has ended.")
                 server.last_active = time.monotonic()
                 if self.command == "POST" and self.path == "/api/finish":
                     self._send(200, {"finished": True})
@@ -86,7 +90,8 @@ class Handler(BaseHTTPRequestHandler):
                 match = re.fullmatch(r"/api/profiles/([a-f0-9-]{36})(/activate)?", self.path)
                 if self.path == "/api/master-key/rebuild" and self.command == "POST":
                     if data.get("confirm") is not True:
-                        raise store.ConfigError("请明确确认重建本机密钥。")
+                        return self._error(400, "confirmation_required",
+                                           "Confirm that you want to rebuild the local master key.")
                     store.rebuild_master_key()
                 elif self.path == "/api/profiles" and self.command == "POST":
                     store.save(data)
@@ -97,12 +102,12 @@ class Handler(BaseHTTPRequestHandler):
                 elif match and not match[2] and self.command == "DELETE":
                     store.delete(match[1])
                 elif self.path != "/api/profiles" or self.command != "GET":
-                    return self._send(404, {"error": "接口不存在。"})
+                    return self._error(404, "not_found", "Endpoint not found.")
                 self._send(200, store.listing())
         except store.ConfigError as exc:
-            self._send(400, {"error": str(exc)})
+            self._error(400, exc.code, str(exc))
         except (ValueError, RecursionError):
-            self._send(400, {"error": "请求格式错误。"})
+            self._error(400, "invalid_request", "Invalid request format.")
 
     do_GET = do_POST = do_PUT = do_DELETE = _handle
 
@@ -120,9 +125,9 @@ def serve(open_browser=True):
                 pass
         if not opened:
             print(url, flush=True)
-        print("本地配置服务已启动，连续 10 分钟无操作将关闭。", flush=True)
+        print("Local settings server started. It stops after 10 minutes of inactivity.", flush=True)
         server.run()
         if not server.finished:
-            print("配置会话超时。")
+            print("The settings session timed out.")
             raise SystemExit(1)
-        print("配置会话已结束。")
+        print("The settings session has ended.")

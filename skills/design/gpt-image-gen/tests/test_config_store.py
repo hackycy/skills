@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -14,6 +14,54 @@ import config_store as store
 
 PROFILE = dict(name="test", base_url="https://example.com/v1/", model="gpt-image-2",
                api_key="dummy-test-key")
+
+
+class StoragePathTests(unittest.TestCase):
+    def test_home_precedence_and_macos_data_directory(self):
+        for env, expected in [
+            ({"USERPROFILE": "/profile", "HOME": "/home"}, "/profile"),
+            ({"USERPROFILE": "", "HOME": "/home"}, "/home"),
+            ({"HOME": "/home"}, "/home"),
+            ({"USERPROFILE": "", "HOME": ""}, "/system"),
+            ({}, "/system"),
+        ]:
+            with self.subTest(env=env), patch.object(store, "_system_home", return_value="/system"):
+                env.update(XDG_DATA_HOME="/xdg", LOCALAPPDATA="/local")
+                config, master = store._storage_paths("darwin", env)
+                home = PurePosixPath(expected)
+                self.assertEqual(config, home / ".hackycy/skills/gpt-image-gen/config.json")
+                self.assertEqual(master, home / "Library/Application Support/hackycy/skills/gpt-image-gen/master.key")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX account lookup")
+    def test_empty_home_uses_system_account_directory(self):
+        with patch.dict(os.environ, {}, clear=True):
+            expected = Path.home()
+            os.environ.update(HOME="", USERPROFILE="")
+            config, _ = store._storage_paths(sys.platform, os.environ)
+            self.assertEqual(config, expected / ".hackycy/skills/gpt-image-gen/config.json")
+
+    def test_linux_data_directory(self):
+        for value in (None, "", "data", "~/data", "/srv/data"):
+            with self.subTest(value=value):
+                env = {"HOME": "/home/test", "LOCALAPPDATA": "/unused"}
+                if value is not None:
+                    env["XDG_DATA_HOME"] = value
+                _, master = store._storage_paths("linux", env)
+                root = PurePosixPath("/srv/data" if value == "/srv/data" else "/home/test/.local/share")
+                self.assertEqual(master, root / "hackycy/skills/gpt-image-gen/master.key")
+
+    def test_windows_data_directory(self):
+        home = PureWindowsPath(r"C:\Users\test")
+        for value in (None, "", "data", r"C:data", r"\data", r"D:\data", r"\\server\share\data"):
+            with self.subTest(value=value):
+                env = {"USERPROFILE": str(home), "XDG_DATA_HOME": r"D:\unused"}
+                if value is not None:
+                    env["LOCALAPPDATA"] = value
+                config, master = store._storage_paths("win32", env)
+                root = (PureWindowsPath(value) if value in (r"D:\data", r"\\server\share\data")
+                        else home / "AppData/Local")
+                self.assertEqual(config, home / ".hackycy/skills/gpt-image-gen/config.json")
+                self.assertEqual(master, root / "hackycy/skills/gpt-image-gen/master.key")
 
 
 class StoreTests(unittest.TestCase):
@@ -144,7 +192,7 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(store.status()["status"], "no_active_profile")
         store.MASTER_KEY_PATH.unlink()
         self.assertEqual(store.status()["status"], "invalid_config")
-        with self.assertRaisesRegex(store.ConfigError, "本机密钥缺失"):
+        with self.assertRaisesRegex(store.ConfigError, "local master key is missing"):
             store.connection()
 
     def test_wrong_or_damaged_master_is_never_replaced(self):

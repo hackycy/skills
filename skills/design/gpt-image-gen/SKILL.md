@@ -61,7 +61,7 @@ Use the installed skill's absolute script path when working outside its director
 - When asked where the master key is stored, evaluate `runpy.run_path(script_path)["MASTER_KEY_PATH"]` with the same Python interpreter and OS account as the CLI. Use the absolute path to the installed skill's `scripts/config_store.py` as `script_path` and report only the resulting path.
 - Before a live image task, run `config status --json`. On `ready`, use the active profile and its model unless the user specified a different model. Do not insert a default `--model` flag.
 - On `unconfigured` or `no_active_profile`, ask whether to open the local settings page. If declined, stop. On approval, run `config open` in a persistent terminal session. Keep it running while the user fills in the form. If the browser did not open, share the printed local link privately with the user.
-- After the user clicks **完成配置** and the command exits successfully, recheck status. Resume the original request once if ready. Stop on cancellation, timeout or unresolved errors. Never ask for a key in chat or enter one for the user.
+- After the user clicks **Finish** and the command exits successfully, recheck status. Resume the original request once if ready. Stop on cancellation, timeout or unresolved errors. Never ask for a key in chat or enter one for the user.
 - For invalid configuration, missing dependencies or HTTP 401/403, follow the [repair steps](references/configuration.md). Never silently retry a paid job or switch accounts.
 
 ## Decision tree

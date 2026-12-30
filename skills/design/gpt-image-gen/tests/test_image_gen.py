@@ -34,17 +34,23 @@ class ImageTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.home = Path(tmp.name)
+        root = Path(tmp.name)
+        self.home = root / "profile"
+        self.project = root / "project"
+        self.project.mkdir()
+        self.env = dict(os.environ, HOME=str(root / "home"), USERPROFILE=str(self.home),
+                        XDG_DATA_HOME=str(root / "xdg"), LOCALAPPDATA=str(root / "local"),
+                        NO_PROXY="127.0.0.1", OPENAI_API_KEY="dummy-old",
+                        OPENAI_BASE_URL="http://127.0.0.1:1", OPENAI_ORG_ID="old",
+                        OPENAI_PROJECT_ID="old", OPENAI_CUSTOM_HEADERS="X-Old: ignored")
+        data = {"darwin": self.home / "Library/Application Support",
+                "win32": root / "local"}.get(sys.platform, root / "xdg")
         cfg = self.home / ".hackycy/skills/gpt-image-gen/config.json"
-        master = self.home / ".local/share/hackycy/skills/gpt-image-gen-v2/master.key"
+        master = data / "hackycy/skills/gpt-image-gen/master.key"
         patcher = patch.multiple(store, CONFIG_PATH=cfg, MASTER_KEY_PATH=master)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.env = dict(os.environ, HOME=tmp.name, USERPROFILE=tmp.name, NO_PROXY="127.0.0.1",
-                        OPENAI_API_KEY="dummy-old", OPENAI_BASE_URL="http://127.0.0.1:1",
-                        OPENAI_ORG_ID="old", OPENAI_PROJECT_ID="old",
-                        OPENAI_CUSTOM_HEADERS="X-Old: ignored")
-        self.jobs = self.home / "jobs.jsonl"
+        self.jobs = self.project / "jobs.jsonl"
         self.jobs.write_text('{"prompt":"test","model":"gpt-image-2","size":"2048x2048"}\n')
         self.batch = ["generate-batch", "--input", "jobs.jsonl", "--out-dir", "batch"]
 
@@ -53,7 +59,7 @@ class ImageTests(unittest.TestCase):
         if offline:
             cmd.append("-S")  # Exclude site packages, including the SDK and cryptography.
         result = subprocess.run(cmd + [str(SCRIPTS / "image_gen.py"), *args], env=self.env,
-                                cwd=self.home, text=True, capture_output=True, timeout=15)
+                                cwd=self.project, text=True, capture_output=True, timeout=15)
         self.assertEqual(result.returncode == 0, ok, result.stderr)
         secrets = ["dummy-local-key", "dummy-old"]
         if store.MASTER_KEY_PATH.exists():
@@ -76,6 +82,7 @@ class ImageTests(unittest.TestCase):
     def test_no_env_fallback_and_offline(self):
         result = self.cli("config", "status", "--json", ok=False)
         self.assertEqual(json.loads(result.stdout)["status"], "unconfigured")
+        self.assertEqual(json.loads(result.stdout)["message"], "No image service is configured.")
         self.assertIn("config open", self.cli("generate", "--prompt", "test", ok=False).stderr)
         result = self.cli("generate", "--prompt", "test", "--dry-run", offline=True)
         self.assertEqual(json.loads(result.stdout)["model"], "gpt-image-2")
@@ -87,18 +94,21 @@ class ImageTests(unittest.TestCase):
         self.cli(*self.batch, "--dry-run", "--size", "2048x2048", offline=True)
         result = self.cli("config", "status", "--json", offline=True, ok=False)
         self.assertEqual(json.loads(result.stdout)["status"], "missing_dependency")
+        self.assertIn("Run 'uv pip install cryptography'", json.loads(result.stdout)["message"])
 
     def test_first_setup_creates_profile_and_master_key(self):
         result = self.cli("config", "status", "--json", ok=False)
         self.assertEqual(json.loads(result.stdout)["status"], "unconfigured")
-        self.assertFalse(store.CONFIG_PATH.exists())
-        self.assertFalse(store.MASTER_KEY_PATH.exists())
+        self.cli("generate", "--prompt", "test", "--dry-run", offline=True)
+        self.assertFalse(store.CONFIG_PATH.parent.exists())
+        self.assertFalse(store.MASTER_KEY_PATH.parent.exists())
 
         self.configure()
         self.assertTrue(store.CONFIG_PATH.is_file())
         self.assertTrue(store.MASTER_KEY_PATH.is_file())
         result = self.cli("config", "status", "--json")
         self.assertEqual(json.loads(result.stdout)["active_profile"]["name"], "local")
+        self.assertFalse((self.project / ".hackycy").exists())
 
     def test_missing_master_blocks_live_requests(self):
         server = self.configure()
@@ -140,8 +150,8 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(json.loads(server.calls[0][2])["model"], "gpt-image-1.5")
         self.assertIn(b"gpt-image-1-mini", server.calls[1][2])
         self.assertEqual(json.loads(server.calls[2][2])["model"], "gpt-image-2")
-        self.assertEqual((self.home / "b.png").read_bytes(), b"image")
-        self.assertEqual(len(list((self.home / "batch").glob("*.png"))), 1)
+        self.assertEqual((self.project / "b.png").read_bytes(), b"image")
+        self.assertEqual(len(list((self.project / "batch").glob("*.png"))), 1)
 
     def test_auth_failure_is_redacted(self):
         server = self.configure()

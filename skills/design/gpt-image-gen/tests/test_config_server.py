@@ -68,6 +68,22 @@ class ServerTests(unittest.TestCase):
             web.serve()
         self.assertEqual(exit_code.exception.code, 1)
         self.assertIn(launch.call_args.args[0], output.getvalue())
+        self.assertIn("The settings session timed out.", output.getvalue())
+
+    def test_editor_errors_include_codes_and_english_messages(self):
+        error = self.request(headers={"X-Session-Token": "invalid"}, status=403)
+        self.assertEqual(error["code"], "invalid_session")
+        self.assertIn("Reopen the settings page", error["error"])
+
+        profile = dict(name="test", base_url="https://example.org/v1", model="gpt-image-2")
+        error = self.request("POST", data=profile, status=400)
+        self.assertEqual(error["code"], "api_key_required")
+        self.assertIn("Enter an API key", error["error"])
+        profile["api_key"] = "dummy-browser-key"
+        self.request("POST", data=profile)
+        error = self.request("POST", data=profile, status=400)
+        self.assertEqual(error["code"], "duplicate_name")
+        self.assertIn("already in use", error["error"])
 
     def test_unreadable_file_prevents_launch(self):
         path = web.store.CONFIG_PATH

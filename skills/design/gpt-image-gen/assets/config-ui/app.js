@@ -3,8 +3,6 @@ const toastsEl = document.getElementById('toasts')
 const token = location.hash.slice(1)
 history.replaceState(null, '', '/')
 
-const LEGAL_TEXT = '首次保存时按需生成本机密钥，之后无需解锁。配置和本机密钥分开存放。同时读取两份文件即可解密 API Key，请分开保管备份。'
-
 const ICONS = {
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
@@ -37,6 +35,43 @@ function esc(value) {
   return String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))
 }
 
+let language = /^zh(?:-|$)/i.test(navigator.language) ? 'zh' : 'en'
+try {
+  const match = document.cookie.match(/(?:^|;\s*)gpt-image-gen-language=(en|zh)(?:;|$)/)
+  if (match) language = match[1]
+} catch (error) {}
+
+function t(key) {
+  return messages[key][language === 'zh' ? 1 : 0]
+}
+
+function languageButton() {
+  return `<button type="button" class="btn btn-outline btn-sm language" data-act="language" aria-label="${t('switchLanguage')}" title="${t('switchLanguage')}"><span lang="${language === 'zh' ? 'en' : 'zh-CN'}">${t('languageName')}</span></button>`
+}
+
+function switchLanguage() {
+  language = language === 'zh' ? 'en' : 'zh'
+  try {
+    document.cookie = `gpt-image-gen-language=${language}; path=/; max-age=31536000; SameSite=Strict`
+  } catch (error) {}
+
+  // Reuse the inputs so a draft key never becomes part of the rendered HTML.
+  const inputs = appEl.querySelectorAll('form input')
+  render()
+  for (const input of inputs) {
+    const next = document.getElementById(input.id)
+    input.placeholder = next.placeholder
+    input.setCustomValidity('')
+    next.replaceWith(input)
+  }
+  if (view === 'editor') {
+    updateHint()
+    updateKeyButton(appEl.querySelector('[data-act="toggle-key"]'))
+  }
+  for (const refresh of toastUpdates.values()) refresh()
+  appEl.querySelector('[data-act="language"]').focus({ preventScroll: true })
+}
+
 const darkMq = window.matchMedia('(prefers-color-scheme: dark)')
 const THEME_COOKIE = 'gpt-image-gen-theme'
 let themePref = null
@@ -54,7 +89,7 @@ function syncTheme() {
 }
 
 function themeToggleLabel() {
-  return isDark() ? '切换到浅色外观' : '切换到深色外观'
+  return isDark() ? t('lightTheme') : t('darkTheme')
 }
 
 function refreshThemeButton() {
@@ -93,6 +128,7 @@ let activateChoice = false
 let confirmState = null
 let pendingFocus = null
 let busy = false
+let loadError = null
 
 /* ---------- helpers ---------- */
 
@@ -107,10 +143,10 @@ function isActive(profile) {
 function keyHintFor(profile, rawUrl) {
   const url = String(rawUrl || '').trim().replace(/\/+$/, '')
   const unchanged = Boolean(profile) && profile.base_url === url
-  if (!profile) return { text: '仅向上方地址发送密钥，请确认该服务可信。', danger: false, required: true }
-  if (!unchanged) return { text: '服务地址已更改，请重新输入 API Key。', danger: false, required: true }
-  if (profile.key_valid) return { text: '留空保留原 API Key，填写新值可替换。', danger: false, required: false }
-  return { text: '请核对服务地址后重新填写 API Key。', danger: true, required: true }
+  if (!profile) return { text: t('keyHint'), danger: false, required: true }
+  if (!unchanged) return { text: t('changedUrl'), danger: false, required: true }
+  if (profile.key_valid) return { text: t('keepKey'), danger: false, required: false }
+  return { text: t('replaceKey'), danger: true, required: true }
 }
 
 function activateLocked() {
@@ -118,9 +154,9 @@ function activateLocked() {
 }
 
 function activateHint() {
-  if (isFirst) return '首个配置保存后会自动启用。'
-  if (editing && data.active_profile_id === editing.id) return '这是当前正在使用的服务，保持不变。'
-  return '保存后立即设为当前启用的服务。'
+  if (isFirst) return t('firstHint')
+  if (editing && data.active_profile_id === editing.id) return t('alreadyActive')
+  return t('onSaveHint')
 }
 
 /* ---------- api ---------- */
@@ -133,7 +169,11 @@ async function api(path, method = 'GET', body = {}) {
     cache: 'no-store',
   })
   const payload = await response.json()
-  if (!response.ok) throw new Error(payload.error)
+  if (!response.ok) {
+    const error = new Error(payload.error)
+    error.code = payload.code
+    throw error
+  }
   return payload
 }
 
@@ -144,9 +184,13 @@ async function run(action) {
     await action()
   }
   catch (error) {
-    toast(error instanceof TypeError
-      ? '无法连接本地服务。请重新打开配置页面。'
-      : error.message, 'danger')
+    if (view === 'loading') {
+      loadError = error
+      view = 'error'
+      render()
+    } else {
+      toast(error, 'danger')
+    }
   }
   finally {
     busy = false
@@ -155,45 +199,62 @@ async function run(action) {
 
 /* ---------- toast ---------- */
 
+function errorText(error) {
+  if (!error.code) return t('connectionError')
+  return language === 'zh' ? chineseErrors[error.code] || error.message : error.message
+}
+
+const toastUpdates = new Map()
+
 function toast(message, kind = 'success') {
   const iconName = kind === 'success' ? 'circle-check' : kind === 'warning' ? 'triangle-alert' : 'circle-alert'
   const el = document.createElement('div')
   el.className = `toast toast-${kind}`
   el.setAttribute('role', kind === 'danger' ? 'alert' : 'status')
-  el.innerHTML = `${ic(iconName)}<div class="toast-msg">${esc(message)}</div><button type="button" class="btn btn-ghost btn-sm btn-icon toast-close" aria-label="关闭通知">${ic('x')}</button>`
+  el.innerHTML = `${ic(iconName)}<div class="toast-msg"></div><button type="button" class="btn btn-ghost btn-sm btn-icon toast-close">${ic('x')}</button>`
+  const refresh = () => {
+    el.querySelector('.toast-msg').textContent = kind === 'danger' ? errorText(message) : t(message)
+    el.querySelector('.toast-close').setAttribute('aria-label', t('closeNotice'))
+  }
+  refresh()
+  toastUpdates.set(el, refresh)
   const remove = () => {
+    toastUpdates.delete(el)
     if (!el.isConnected) return
     el.classList.add('leaving')
     setTimeout(() => el.remove(), 200)
   }
   el.querySelector('.toast-close').addEventListener('click', remove)
   toastsEl.append(el)
-  while (toastsEl.children.length > 3) toastsEl.firstElementChild.remove()
+  while (toastsEl.children.length > 3) {
+    toastUpdates.delete(toastsEl.firstElementChild)
+    toastsEl.firstElementChild.remove()
+  }
   setTimeout(remove, kind === 'danger' ? 7000 : 5200)
 }
 
 /* ---------- shared snippets ---------- */
 
 function keyStatusHtml(profile) {
-  if (isBlocked()) return `<span class="status status-muted">${ic('lock-keyhole')}等待恢复本机密钥</span>`
-  if (profile.key_valid) return `<span class="status">${ic('circle-check')}API Key 已设置</span>`
-  return `<span class="status status-danger">${ic('circle-alert')}请重新填写 API Key</span>`
+  if (isBlocked()) return `<span class="status status-muted">${ic('lock-keyhole')}${t('locked')}</span>`
+  if (profile.key_valid) return `<span class="status">${ic('circle-check')}${t('keySet')}</span>`
+  return `<span class="status status-danger">${ic('circle-alert')}${t('keyNeeded')}</span>`
 }
 
 function recoveryAlertHtml() {
   const missing = data.master_key_status === 'missing'
-  const title = missing ? '找不到本机密钥' : '无法使用本机密钥'
+  const title = missing ? t('missingTitle') : t('invalidTitle')
   const help = missing
-    ? '请先从备份还原原密钥，再点「重新检查」。没有备份时可重建密钥，之后需要逐项重新填写 API Key。'
-    : '请检查密钥文件和目录权限，并确认密钥与配置匹配。必要时先备份并移走异常文件，再点「重新检查」。'
+    ? t('missingHint')
+    : t('invalidHint')
   return `<div class="alert alert-destructive" role="alert">
     ${ic('triangle-alert')}
     <div class="alert-body">
       <div class="alert-title">${title}</div>
       <div class="alert-desc"><p>${help}</p></div>
       <div class="alert-actions">
-        <button type="button" class="btn btn-default btn-sm" data-act="recheck">${ic('refresh')}重新检查</button>
-        ${missing ? `<button type="button" class="btn btn-outline-danger btn-sm" data-act="ask-rebuild">${ic('rotate-ccw')}重建本机密钥</button>` : ''}
+        <button type="button" class="btn btn-default btn-sm" data-act="recheck">${ic('refresh')}${t('checkAgain')}</button>
+        ${missing ? `<button type="button" class="btn btn-outline-danger btn-sm" data-act="ask-rebuild">${ic('rotate-ccw')}${t('rebuild')}</button>` : ''}
       </div>
     </div>
   </div>`
@@ -203,24 +264,25 @@ function noActiveAlertHtml() {
   return `<div class="alert" role="status">
     ${ic('info')}
     <div class="alert-body">
-      <div class="alert-title">当前没有启用的服务</div>
-      <div class="alert-desc"><p>请选择一项配置并启用，新任务将使用该服务。</p></div>
+      <div class="alert-title">${t('noActive')}</div>
+      <div class="alert-desc"><p>${t('noActiveHint')}</p></div>
     </div>
   </div>`
 }
 
 function emptyInner(withAction) {
   return `<div class="empty-ring">${ic('image', 'ic-20')}</div>
-    <div class="empty-title">尚未添加服务</div>
-    <p class="empty-desc">添加一个图片生成服务，设置默认模型后即可开始生成。</p>
-    ${withAction ? `<button type="button" class="btn btn-default" data-act="add">${ic('plus')}新增配置</button>` : ''}`
+    <div class="empty-title">${t('noProfiles')}</div>
+    <p class="empty-desc">${t('emptyHint')}</p>
+    ${withAction ? `<button type="button" class="btn btn-default" data-act="add">${ic('plus')}${t('addProfile')}</button>` : ''}`
 }
 
 function doneInner() {
   return `<div class="done">
     <div class="done-icon">${ic('check', 'ic-24')}</div>
-    <h1 class="done-title">配置会话已结束</h1>
-    <p class="done-desc">可以关闭此页面。已保存的更改不受影响，本地配置服务已停止。</p>
+    <h1 class="done-title">${t('finished')}</h1>
+    <p class="done-desc">${t('finishedHint')}</p>
+    ${languageButton()}
   </div>`
 }
 
@@ -230,20 +292,20 @@ function confirmHtml() {
   if (confirmState.type === 'delete') {
     const profile = data.profiles.find(p => p.id === confirmState.id)
     if (!profile) return ''
-    title = '确定删除此配置？'
-    desc = `将删除「${esc(profile.name)}」及其 API Key，此操作无法撤销。` + (isActive(profile) ? ' 删除后需要重新选择服务。' : '')
-    okLabel = '删除'
+    title = t('deleteTitle')
+    desc = esc(t('deleteHint').replace('{name}', () => profile.name)) + (isActive(profile) ? t('deleteActive') : '')
+    okLabel = t('remove')
   } else {
-    title = '确定重建本机密钥？'
-    desc = '新密钥无法解密原有 API Key。服务信息和原密文会保留，直到你逐项重新填写。'
-    okLabel = '重建本机密钥'
+    title = t('rebuildTitle')
+    desc = t('rebuildHint')
+    okLabel = t('rebuild')
   }
   return `<div class="overlay" data-act="confirm-cancel"></div>
   <div class="dialog alert-dialog" role="alertdialog" aria-modal="true" aria-labelledby="ad-title" aria-describedby="ad-desc">
     <h2 class="dialog-title" id="ad-title">${title}</h2>
     <p class="dialog-desc" id="ad-desc">${desc}</p>
     <div class="dialog-foot">
-      <button type="button" class="btn btn-outline" data-act="confirm-cancel">取消</button>
+      <button type="button" class="btn btn-outline" data-act="confirm-cancel">${t('cancel')}</button>
       <button type="button" class="btn btn-destructive" data-act="confirm-ok">${okLabel}</button>
     </div>
   </div>`
@@ -259,7 +321,7 @@ function sidebarHtml(blocked) {
     return `<li><button type="button" class="vb-nav-item${selected ? ' is-selected' : ''}" data-act="select" data-id="${profile.id}"${selected ? ' aria-current="true"' : ''}>
       <span class="vb-nav-ic">${blocked ? ic('lock-keyhole', 'ic-14') : ic('server', 'ic-14')}</span>
       <span class="vb-nav-text"><span class="vb-nav-name">${esc(profile.name)}</span><span class="vb-nav-sub mono">${esc(profile.model)}</span></span>
-      ${active ? '<span class="vb-nav-badge">使用中</span>' : (!blocked && !profile.key_valid ? '<span class="vb-dot vb-dot-danger" title="API Key 需重新填写"></span>' : '')}
+      ${active ? `<span class="vb-nav-badge">${t('active')}</span>` : (!blocked && !profile.key_valid ? `<span class="vb-dot vb-dot-danger" title="${t('keyNeeded')}"></span>` : '')}
     </button></li>`
   }).join('')
   return `<aside class="vb-sidebar">
@@ -267,19 +329,20 @@ function sidebarHtml(blocked) {
       <span class="brand-mark">${ic('image', 'ic-18')}</span>
       <div>
         <div class="vb-brand-name">GPT Image Gen</div>
-        <div class="vb-brand-sub">本地配置</div>
+        <div class="vb-brand-sub">${t('settings')}</div>
       </div>
+      ${languageButton()}
     </div>
-    <div class="vb-add">${blocked ? '' : `<button type="button" class="btn btn-default vb-full" data-act="add">${ic('plus')}新增配置</button>`}</div>
-    <nav class="vb-nav" aria-label="服务配置">
-      <div class="vb-nav-label"><span>服务配置</span><span class="vb-count">${profiles.length}</span></div>
-      ${nav ? `<ul class="vb-nav-list">${nav}</ul>` : '<p class="vb-nav-empty">尚未添加服务。</p>'}
+    <div class="vb-add">${blocked ? '' : `<button type="button" class="btn btn-default vb-full" data-act="add">${ic('plus')}${t('addProfile')}</button>`}</div>
+    <nav class="vb-nav" aria-label="${t('title')}">
+      <div class="vb-nav-label"><span>${t('title')}</span><span class="vb-count">${profiles.length}</span></div>
+      ${nav ? `<ul class="vb-nav-list">${nav}</ul>` : `<p class="vb-nav-empty">${t('noProfiles')}</p>`}
     </nav>
     <div class="vb-sidebar-foot">
-      <p class="vb-foot-note">更改即时保存，完成后将关闭本地服务。</p>
+      <p class="vb-foot-note">${t('finishHint')}</p>
       <div class="vb-foot-actions">
         <button type="button" class="btn btn-outline btn-icon" data-act="toggle-theme" aria-label="${themeToggleLabel()}" title="${themeToggleLabel()}">${ic(isDark() ? 'sun' : 'moon')}</button>
-        <button type="button" class="btn btn-default" data-act="finish">${ic('check')}完成配置</button>
+        <button type="button" class="btn btn-default" data-act="finish">${ic('check')}${t('finish')}</button>
       </div>
     </div>
   </aside>`
@@ -289,29 +352,29 @@ function detailHtml(selected, blocked) {
   const active = isActive(selected)
   let actions = ''
   if (!blocked) {
-    if (!active && selected.key_valid) actions += `<button type="button" class="btn btn-default btn-sm" data-act="activate" data-id="${selected.id}">${ic('zap')}启用</button>`
-    if (!active && !selected.key_valid) actions += `<button type="button" class="btn btn-default btn-sm" data-act="edit" data-id="${selected.id}">${ic('pencil')}编辑</button>`
-    else actions += `<button type="button" class="btn btn-outline btn-sm" data-act="edit" data-id="${selected.id}">${ic('pencil')}编辑</button>`
-    actions += `<button type="button" class="btn btn-outline-danger btn-sm" data-act="ask-delete" data-id="${selected.id}">${ic('trash')}删除</button>`
+    if (!active && selected.key_valid) actions += `<button type="button" class="btn btn-default btn-sm" data-act="activate" data-id="${selected.id}">${ic('zap')}${t('activate')}</button>`
+    if (!active && !selected.key_valid) actions += `<button type="button" class="btn btn-default btn-sm" data-act="edit" data-id="${selected.id}">${ic('pencil')}${t('edit')}</button>`
+    else actions += `<button type="button" class="btn btn-outline btn-sm" data-act="edit" data-id="${selected.id}">${ic('pencil')}${t('edit')}</button>`
+    actions += `<button type="button" class="btn btn-outline-danger btn-sm" data-act="ask-delete" data-id="${selected.id}">${ic('trash')}${t('remove')}</button>`
   }
-  const sub = active ? '新任务将使用此服务与默认模型。' : (blocked ? '本机密钥恢复后才能启用或编辑此服务。' : '此服务尚未启用。')
+  const sub = active ? t('activeHint') : (blocked ? t('lockedHint') : t('inactiveHint'))
   return `<div class="vb-detail-head">
       <div>
-        <div class="vb-detail-title"><h1 class="vb-h1">${esc(selected.name)}</h1>${active ? '<span class="badge badge-default">使用中</span>' : ''}</div>
+        <div class="vb-detail-title"><h1 class="vb-h1">${esc(selected.name)}</h1>${active ? `<span class="badge badge-default">${t('active')}</span>` : ''}</div>
         <p class="vb-sub">${sub}</p>
       </div>
       ${actions ? `<div class="vb-detail-actions">${actions}</div>` : ''}
     </div>
     <div class="card vb-card">
       <div class="vb-card-head">
-        <h2 class="vb-card-title">连接信息</h2>
-        <p class="vb-card-desc">此配置保存的服务地址、默认模型与凭据状态。</p>
+        <h2 class="vb-card-title">${t('connection')}</h2>
+        <p class="vb-card-desc">${t('connectionHint')}</p>
       </div>
       <dl class="vb-dl">
-        <div class="vb-dl-row"><dt>Base URL</dt><dd class="mono vb-url">${esc(selected.base_url)}</dd></div>
-        <div class="vb-dl-row"><dt>默认模型</dt><dd><span class="badge badge-outline mono">${esc(selected.model)}</span></dd></div>
-        <div class="vb-dl-row"><dt>API Key</dt><dd>${keyStatusHtml(selected)}</dd></div>
-        <div class="vb-dl-row"><dt>启用状态</dt><dd>${blocked ? '等待恢复本机密钥' : (active ? '已启用，新任务将使用此服务' : '未启用')}</dd></div>
+        <div class="vb-dl-row"><dt>${t('url')}</dt><dd class="mono vb-url">${esc(selected.base_url)}</dd></div>
+        <div class="vb-dl-row"><dt>${t('model')}</dt><dd><span class="badge badge-outline mono">${esc(selected.model)}</span></dd></div>
+        <div class="vb-dl-row"><dt>${t('apiKey')}</dt><dd>${keyStatusHtml(selected)}</dd></div>
+        <div class="vb-dl-row"><dt>${t('status')}</dt><dd>${blocked ? t('locked') : (active ? t('active') : t('inactive'))}</dd></div>
       </dl>
     </div>`
 }
@@ -326,35 +389,35 @@ function listHtml(selected, blocked) {
 
 function editorHtml() {
   const profile = editing
-  const name = profile ? profile.name : (isFirst ? 'OpenAI 官方' : '')
+  const name = profile ? profile.name : (isFirst ? 'OpenAI' : '')
   const url = profile ? profile.base_url : 'https://api.openai.com/v1'
   const model = profile ? profile.model : 'gpt-image-2'
   const hint = keyHintFor(profile, url)
   const locked = activateLocked()
-  return `<button type="button" class="btn btn-ghost btn-sm vb-back" data-act="cancel">${ic('arrow-left')}${profile ? '返回详情' : '返回服务列表'}</button>
+  return `<button type="button" class="btn btn-ghost btn-sm vb-back" data-act="cancel">${ic('arrow-left')}${profile ? t('backToDetails') : t('backToList')}</button>
     <div>
-      <h1 class="vb-h1">${profile ? '编辑配置' : '新增配置'}</h1>
-      <p class="vb-sub">连接可信的图片生成服务，设置默认使用的模型。</p>
+      <h1 class="vb-h1">${profile ? t('editProfile') : t('addProfile')}</h1>
+      <p class="vb-sub">${t('editorHint')}</p>
     </div>
     <form class="card vb-form" data-form="profile" autocomplete="off">
       <div class="vb-form-rows">
         <div class="vb-form-row">
-          <div class="vb-form-label"><label class="label" for="f-name">配置名称</label><p class="field-hint">用于在列表中区分不同的服务。</p></div>
-          <div class="vb-form-ctl"><input class="input" id="f-name" name="name" value="${esc(name)}" required maxlength="100" placeholder="例如，工作账户"></div>
+          <div class="vb-form-label"><label class="label" for="f-name">${t('name')}</label><p class="field-hint">${t('nameHint')}</p></div>
+          <div class="vb-form-ctl"><input class="input" id="f-name" name="name" value="${esc(name)}" required maxlength="100" placeholder="${t('nameExample')}"></div>
         </div>
         <div class="vb-form-row">
-          <div class="vb-form-label"><label class="label" for="f-url">Base URL</label><p class="field-hint">填写 API 根地址，保留服务商要求的版本路径。</p></div>
+          <div class="vb-form-label"><label class="label" for="f-url">${t('url')}</label><p class="field-hint">${t('urlHint')}</p></div>
           <div class="vb-form-ctl"><input class="input" id="f-url" name="url" type="url" value="${esc(url)}" required placeholder="https://api.openai.com/v1" spellcheck="false"></div>
         </div>
         <div class="vb-form-row">
-          <div class="vb-form-label"><label class="label" for="f-key">API Key</label><p class="field-hint${hint.danger ? ' hint-danger' : ''}" data-hint="key">${esc(hint.text)}</p></div>
+          <div class="vb-form-label"><label class="label" for="f-key">${t('apiKey')}</label><p class="field-hint${hint.danger ? ' hint-danger' : ''}" data-hint="key">${esc(hint.text)}</p></div>
           <div class="vb-form-ctl"><div class="input-group">
             <input class="input" id="f-key" name="key" type="password" autocomplete="new-password" spellcheck="false"${hint.required ? ' required' : ''}>
-            <button type="button" class="btn btn-ghost btn-sm btn-icon input-eye" data-act="toggle-key" aria-label="显示 API Key">${ic('eye')}</button>
+            <button type="button" class="btn btn-ghost btn-sm btn-icon input-eye" data-act="toggle-key" aria-label="${t('showKey')}">${ic('eye')}</button>
           </div></div>
         </div>
         <div class="vb-form-row">
-          <div class="vb-form-label"><label class="label" for="f-model">默认模型</label><p class="field-hint">需以 gpt-image- 开头，例如 gpt-image-2。</p></div>
+          <div class="vb-form-label"><label class="label" for="f-model">${t('model')}</label><p class="field-hint">${t('modelHint')}</p></div>
           <div class="vb-form-ctl">
             <input class="input" id="f-model" name="model" value="${esc(model)}" required pattern="gpt-image-.+" placeholder="gpt-image-2" spellcheck="false" list="model-options">
             <datalist id="model-options">
@@ -364,25 +427,25 @@ function editorHtml() {
           </div>
         </div>
         <div class="vb-form-row">
-          <div class="vb-form-label"><label class="label" id="activate-label">保存后启用</label><p class="field-hint">${activateHint()}</p></div>
+          <div class="vb-form-label"><label class="label" id="activate-label">${t('onSave')}</label><p class="field-hint">${activateHint()}</p></div>
           <div class="vb-form-ctl"><button type="button" class="switch" role="switch" aria-checked="${activateChoice}" aria-labelledby="activate-label" data-act="toggle-activate"${locked ? ' disabled' : ''}></button></div>
         </div>
       </div>
       <div class="vb-form-foot">
-        <button type="button" class="btn btn-ghost" data-act="cancel">取消</button>
-        <button type="submit" class="btn btn-default">保存配置</button>
+        <button type="button" class="btn btn-ghost" data-act="cancel">${t('cancel')}</button>
+        <button type="submit" class="btn btn-default">${t('save')}</button>
       </div>
     </form>`
 }
 
 function crumbsHtml(current) {
-  return `<div class="vb-crumbs"><span class="muted">服务配置</span>${current ? `${ic('chevron-right', 'ic-14')}<span class="vb-crumb-cur">${esc(current)}</span>` : ''}</div>`
+  return `<div class="vb-crumbs"><span class="muted">${t('title')}</span>${current ? `${ic('chevron-right', 'ic-14')}<span class="vb-crumb-cur">${esc(current)}</span>` : ''}</div>`
 }
 
 function shellHtml() {
   const blocked = isBlocked()
   const selected = data.profiles.find(p => p.id === selectedId) || null
-  const crumb = view === 'editor' ? (editing ? '编辑配置' : '新增配置') : (selected ? selected.name : null)
+  const crumb = view === 'editor' ? (editing ? t('editProfile') : t('addProfile')) : (selected ? selected.name : null)
   const alerts = []
   if (blocked) alerts.push(recoveryAlertHtml())
   if (!blocked && !data.active_profile_id && data.profiles.length) alerts.push(noActiveAlertHtml())
@@ -393,7 +456,7 @@ function shellHtml() {
       <div class="vb-content">
         ${alerts.length ? `<div class="alerts">${alerts.join('')}</div>` : ''}
         ${view === 'editor' ? editorHtml() : listHtml(selected, blocked)}
-        <p class="vb-legal">${LEGAL_TEXT}</p>
+        <p class="vb-legal">${t('privacy')}</p>
       </div>
     </main>
     ${confirmHtml()}
@@ -401,8 +464,18 @@ function shellHtml() {
 }
 
 function render() {
+  document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en'
+  document.title = `${t('title')} · GPT Image Gen`
   if (view === 'loading') {
-    appEl.innerHTML = '<div class="vb-loading">正在加载配置…</div>'
+    appEl.innerHTML = `<div class="vb-loading">${t('loading')}</div>`
+    return
+  }
+  if (view === 'error') {
+    appEl.innerHTML = `<div class="vb-done"><div class="done" role="alert">
+      <h1 class="done-title">${t('loadError')}</h1>
+      <p class="done-desc">${esc(errorText(loadError))}</p>
+      ${languageButton()}
+    </div></div>`
     return
   }
   if (view === 'done') {
@@ -430,6 +503,7 @@ function updateHint() {
   if (!urlInput || !keyInput || !hint) return
   const info = keyHintFor(editing, urlInput.value)
   keyInput.required = info.required
+  keyInput.setCustomValidity('')
   hint.textContent = info.text
   hint.classList.toggle('hint-danger', info.danger)
 }
@@ -500,19 +574,19 @@ function saveProfile(form) {
       const match = next.profiles.find(p => p.name.toLowerCase() === payload.name.trim().toLowerCase())
       nextSelected = match ? match.id : null
     }
-    showList(next, { message: '配置已保存。', selectId: nextSelected })
+    showList(next, { message: 'saved', selectId: nextSelected })
   })
 }
 
 function activateProfile(id) {
   run(async () => {
-    showList(await api('profiles/' + id + '/activate', 'POST'), { message: '已切换服务。', selectId: id })
+    showList(await api('profiles/' + id + '/activate', 'POST'), { message: 'activated', selectId: id })
   })
 }
 
 function recheck() {
   run(async () => {
-    showList(await api('profiles'), { message: '已重新检查。' })
+    showList(await api('profiles'), { message: 'checked' })
   })
 }
 
@@ -523,12 +597,12 @@ function confirmOk() {
   render()
   if (pending.type === 'delete') {
     run(async () => {
-      showList(await api('profiles/' + pending.id, 'DELETE'), { message: '已删除配置。' })
+      showList(await api('profiles/' + pending.id, 'DELETE'), { message: 'deleted' })
     })
   } else if (pending.type === 'rebuild') {
     run(async () => {
       showList(await api('master-key/rebuild', 'POST', { confirm: true }), {
-        message: '已重建本机密钥。请编辑需要使用的服务，重新填写 API Key。',
+        message: 'rebuilt',
         tone: 'warning',
       })
     })
@@ -549,10 +623,14 @@ function toggleKey(button) {
   const group = button.closest('.input-group')
   const input = group && group.querySelector('input')
   if (!input) return
-  const show = input.type === 'password'
-  input.type = show ? 'text' : 'password'
+  input.type = input.type === 'password' ? 'text' : 'password'
+  updateKeyButton(button)
+}
+
+function updateKeyButton(button) {
+  const show = document.getElementById('f-key').type === 'text'
   button.innerHTML = ic(show ? 'eye-off' : 'eye')
-  button.setAttribute('aria-label', show ? '隐藏 API Key' : '显示 API Key')
+  button.setAttribute('aria-label', show ? t('hideKey') : t('showKey'))
 }
 
 /* ---------- events ---------- */
@@ -561,6 +639,7 @@ appEl.addEventListener('click', event => {
   const el = event.target.closest('[data-act]')
   if (!el || !appEl.contains(el)) return
   const act = el.dataset.act
+  if (act === 'language') return switchLanguage()
   if (act === 'add') return startEdit(null)
   if (act === 'select') return selectProfile(el.dataset.id)
   if (act === 'edit') {
@@ -598,8 +677,16 @@ appEl.addEventListener('click', event => {
 })
 
 appEl.addEventListener('input', event => {
+  if (event.target instanceof HTMLInputElement) event.target.setCustomValidity('')
   if (event.target.name === 'url' && view === 'editor') updateHint()
 })
+
+appEl.addEventListener('invalid', event => {
+  const input = event.target
+  if (input.validity.valueMissing) input.setCustomValidity(t('required'))
+  else if (input.validity.typeMismatch) input.setCustomValidity(t('invalidUrl'))
+  else if (input.validity.patternMismatch) input.setCustomValidity(t('modelHint'))
+}, true)
 
 appEl.addEventListener('submit', event => {
   const form = event.target.closest('form[data-form="profile"]')
@@ -617,6 +704,7 @@ document.addEventListener('keydown', event => {
 
 /* ---------- boot ---------- */
 
+render()
 run(async () => {
   const initial = await api('profiles')
   data = initial
