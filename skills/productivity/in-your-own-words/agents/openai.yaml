@@ -1,0 +1,6 @@
+# 由 pnpm skills sync 根据 SKILL.md 生成，请勿手改。
+interface:
+  display_name: "In Your Own Words"
+  short_description: "Restate in your own words what you think the user's goals are and what problem they're trying to solve"
+policy:
+  allow_implicit_invocation: false

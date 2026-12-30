@@ -1,5 +1,14 @@
 {
   "skills": {
+    "in-your-own-words": {
+      "source": "cursor/plugins",
+      "path": "pstack/skills/in-your-own-words",
+      "ref": "main",
+      "commit": "af458a9b16b38f5777f6961c27cd628910380dfa",
+      "files": {
+        "SKILL.md": "fa8ba74e27d7be371dc270ec78bbf816411477d0dfab185356c861ac8dd413ad"
+      }
+    },
     "reframe": {
       "source": "cursor/plugins",
       "path": "pstack/skills/reframe",

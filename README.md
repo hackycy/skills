@@ -28,6 +28,7 @@ Learn more about the CLI usage at [skills](https://github.com/vercel-labs/skills
 - [session-memory](skills/productivity/session-memory/SKILL.md) — 保存和检索对话中的项目经验
 - [reframe](skills/productivity/reframe/SKILL.md) — Teach the expert words for what the operator is building, borrow words from neighboring fields that solved the same problem, then rewrite their description with them. Use for /reframe.
 - [sharpen](skills/productivity/sharpen/SKILL.md) — Make a task deeper, not bigger, then rewrite the prompt. Use for /sharpen.
+- [in-your-own-words](skills/productivity/in-your-own-words/SKILL.md) — Restate in your own words what you think the user's goals are and what problem they're trying to solve. Use for /in-your-own-words.
 
 ### Writing
 
