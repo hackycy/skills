@@ -5,5 +5,5 @@
 - 上游: https://github.com/cursor/plugins
 - 路径: `pstack/skills/reframe`
 - Ref: `main`
-- Commit: `572c11662fb2a377c3704d21a73bd0ab1034459f`
+- Commit: `af458a9b16b38f5777f6961c27cd628910380dfa`
 - 许可证: MIT（`LICENSE`；Copyright (c) 2026 Lauren Tan）

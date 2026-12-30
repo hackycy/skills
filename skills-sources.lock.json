@@ -13,7 +13,7 @@
       "source": "cursor/plugins",
       "path": "pstack/skills/reframe",
       "ref": "main",
-      "commit": "572c11662fb2a377c3704d21a73bd0ab1034459f",
+      "commit": "af458a9b16b38f5777f6961c27cd628910380dfa",
       "files": {
         "SKILL.md": "1e2e8a11da838c9169dae6fb71257041cf4e91d58862d1629354648b9bd458f3"
       }
@@ -22,7 +22,7 @@
       "source": "cursor/plugins",
       "path": "pstack/skills/sharpen",
       "ref": "main",
-      "commit": "572c11662fb2a377c3704d21a73bd0ab1034459f",
+      "commit": "af458a9b16b38f5777f6961c27cd628910380dfa",
       "files": {
         "SKILL.md": "aac4f8e6a1ffd70e3763314db37d3c2eb0cfea08bc63e98907aca6dae0343031"
       }
